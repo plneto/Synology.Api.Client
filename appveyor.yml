@@ -1,6 +1,6 @@
 version: 0.4.{build}
 
-image: Visual Studio 2022
+image: Visual Studio 2026
 
 dotnet_csproj:
   patch: true
