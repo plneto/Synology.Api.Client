@@ -1,0 +1,100 @@
+name: Build, Pack, and Publish NuGet
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version (optional, e.g. 0.4.1)'
+        required: false
+        type: string
+
+jobs:
+  build-and-pack:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Determine package version
+        id: version
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            VERSION="${{ inputs.version }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.4.${{ github.run_number }}"
+          fi
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Package version: $VERSION"
+
+      - name: Restore dependencies
+        run: dotnet restore ./src/Synology.Api.Client.sln
+
+      - name: Build solution
+        run: >
+          dotnet build ./src/Synology.Api.Client.sln
+          -c Release
+          --no-restore
+          -p:GeneratePackageOnBuild=false
+          -p:Version=${{ steps.version.outputs.value }}
+
+      - name: Run unit tests
+        run: >
+          dotnet test ./src/Synology.Api.Client.Tests/Synology.Api.Client.Tests.csproj
+          -c Release
+          --no-build
+          --verbosity normal
+
+      - name: Pack NuGet package
+        run: >
+          dotnet pack ./src/Synology.Api.Client/Synology.Api.Client.csproj
+          -c Release
+          --no-build
+          -o ./artifacts
+          --include-symbols
+          -p:SymbolPackageFormat=snupkg
+          -p:PackageVersion=${{ steps.version.outputs.value }}
+          -p:ContinuousIntegrationBuild=true
+
+      - name: Upload NuGet artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: |
+            ./artifacts/*.nupkg
+            ./artifacts/*.snupkg
+          if-no-files-found: error
+
+      - name: Push to NuGet
+        if: github.event_name != 'pull_request'
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::warning::NUGET_API_KEY secret is not set; skipping NuGet push."
+            exit 0
+          fi
+
+          dotnet nuget push "./artifacts/*.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate

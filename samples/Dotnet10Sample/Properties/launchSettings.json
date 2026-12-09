@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "Dotnet8Sample": {
+    "Dotnet10Sample": {
       "commandName": "Project"
     },
     "Container (Dockerfile)": {
