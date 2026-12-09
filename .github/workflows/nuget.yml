@@ -1,5 +1,9 @@
 name: Build, Pack, and Publish NuGet
 
+# Publishing uses NuGet trusted publishing (OIDC): no API key is stored.
+# The nuget.org policy is tied to this file name (nuget.yml); keep it in sync if renamed.
+# A release is published only by pushing a tag such as v0.5.0 or v0.5.0-beta.1.
+
 on:
   push:
     branches:
@@ -10,37 +14,40 @@ on:
     branches:
       - master
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Package version (optional, e.g. 0.4.1)'
-        required: false
-        type: string
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-pack:
+  build:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
-      - name: Setup .NET 10
+      - name: Setup .NET (version from global.json)
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
 
       - name: Determine package version
         id: version
         shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          if [ -n "${{ inputs.version }}" ]; then
-            VERSION="${{ inputs.version }}"
-          elif [ "${{ github.ref_type }}" = "tag" ]; then
-            VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$REF_TYPE" = "tag" ]; then
+            VERSION="${REF_NAME#v}"
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Tag '$REF_NAME' is not a valid version tag (expected v1.2.3 or v1.2.3-beta.1)."
+              exit 1
+            fi
           else
-            VERSION="0.4.${{ github.run_number }}"
+            # Non-release builds get a clearly non-publishable CI version.
+            VERSION="0.0.0-ci.${RUN_NUMBER}"
           fi
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Package version: $VERSION"
@@ -72,7 +79,6 @@ jobs:
           --include-symbols
           -p:SymbolPackageFormat=snupkg
           -p:PackageVersion=${{ steps.version.outputs.value }}
-          -p:ContinuousIntegrationBuild=true
 
       - name: Upload NuGet artifacts
         uses: actions/upload-artifact@v7
@@ -83,18 +89,43 @@ jobs:
             ./artifacts/*.snupkg
           if-no-files-found: error
 
-      - name: Push to NuGet
-        if: github.event_name != 'pull_request'
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        shell: bash
-        run: |
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo "::warning::NUGET_API_KEY secret is not set; skipping NuGet push."
-            exit 0
-          fi
+  publish:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # required for NuGet trusted publishing (OIDC)
 
-          dotnet nuget push "./artifacts/*.nupkg" \
-            --api-key "$NUGET_API_KEY" \
-            --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate
+    steps:
+      - name: Checkout repository (for global.json)
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+
+      - name: Download NuGet artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: ./artifacts
+
+      - name: Setup .NET (version from global.json)
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: NuGet login (trusted publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: paulon
+
+      - name: Push to NuGet
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: >
+          dotnet nuget push "./artifacts/*.nupkg"
+          --api-key "$NUGET_API_KEY"
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate
