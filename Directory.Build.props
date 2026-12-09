@@ -2,4 +2,15 @@
     <PropertyGroup>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     </PropertyGroup>
+
+    <PropertyGroup>
+        <!--
+            Package major.minor version. Bump it in a PR to release a new major/minor version.
+            CI sets the patch automatically: the next patch after the latest vX.Y.* tag, or .0.
+            Local builds get X.Y.0-dev.
+        -->
+        <VersionMajorMinor>0.5</VersionMajorMinor>
+        <VersionPrefix>$(VersionMajorMinor).0</VersionPrefix>
+        <VersionSuffix>dev</VersionSuffix>
+    </PropertyGroup>
 </Project>

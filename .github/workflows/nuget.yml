@@ -4,12 +4,12 @@ name: Build, Pack, and Publish NuGet
 # The nuget.org policy is tied to this file name (nuget.yml); keep it in sync if renamed.
 #
 # Releases:
-#   - Every push to master (i.e. every merged PR) publishes a patch release: the latest
-#     stable vX.Y.Z tag with the patch bumped (INITIAL_VERSION if there are no tags yet),
-#     and tags the commit with it.
-#   - To bump major/minor or publish a prerelease, push a tag by hand, e.g. v0.6.0 or
-#     v0.6.0-beta.1. Later merges continue from the latest stable tag.
+#   - Major.minor comes from VersionMajorMinor in Directory.Build.props; bump it in a PR.
+#   - Every push to master (i.e. every merged PR) publishes X.Y.<next patch>: one more than
+#     the latest vX.Y.* tag, or X.Y.0 if there is none, and tags the commit with it.
+#   - Prereleases: push a tag by hand, e.g. v0.6.0-beta.1.
 #   - Pull requests and manual runs only build, test and pack (version 0.0.0-ci.<run>).
+#   - Every run fails if VersionMajorMinor is lower than the latest release tag.
 
 on:
   push:
@@ -29,9 +29,6 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  INITIAL_VERSION: '0.5.0'
 
 jobs:
   build:
@@ -61,6 +58,23 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
+          MAJOR_MINOR=$(dotnet msbuild ./src/Synology.Api.Client/Synology.Api.Client.csproj -getProperty:VersionMajorMinor | tr -d '[:space:]')
+          if ! [[ "$MAJOR_MINOR" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=Directory.Build.props::VersionMajorMinor must look like 1.2, got '$MAJOR_MINOR'."
+            exit 1
+          fi
+
+          # Refuse to go backwards: VersionMajorMinor must be >= the latest stable release tag.
+          LATEST=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST" ]; then
+            LATEST_MM=$(echo "${LATEST#v}" | cut -d. -f1,2)
+            LOWEST=$(printf '%s\n%s\n' "$MAJOR_MINOR" "$LATEST_MM" | sort -V | head -n 1)
+            if [ "$MAJOR_MINOR" != "$LATEST_MM" ] && [ "$LOWEST" = "$MAJOR_MINOR" ]; then
+              echo "::error file=Directory.Build.props::VersionMajorMinor $MAJOR_MINOR is lower than the latest release $LATEST."
+              exit 1
+            fi
+          fi
+
           RELEASE=false
           CREATE_TAG=false
           if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
@@ -72,13 +86,12 @@ jobs:
             fi
             RELEASE=true
           elif [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" = "master" ]; then
-            # Automatic release: bump the patch of the latest stable tag.
-            LATEST=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
-            if [ -z "$LATEST" ]; then
-              VERSION="$INITIAL_VERSION"
+            # Automatic release: next patch within VersionMajorMinor.
+            LAST_PATCH=$(git tag -l "v${MAJOR_MINOR}.*" | grep -E "^v${MAJOR_MINOR//./\\.}\.[0-9]+$" | sed "s/^v${MAJOR_MINOR}\.//" | sort -n | tail -n 1 || true)
+            if [ -z "$LAST_PATCH" ]; then
+              VERSION="${MAJOR_MINOR}.0"
             else
-              IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST#v}"
-              VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+              VERSION="${MAJOR_MINOR}.$((LAST_PATCH + 1))"
             fi
             RELEASE=true
             CREATE_TAG=true
