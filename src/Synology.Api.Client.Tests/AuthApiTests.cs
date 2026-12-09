@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using AutoFixture;
-using FluentAssertions;
 using RichardSzalay.MockHttp;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Apis.Auth;
@@ -93,7 +92,7 @@ public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
         var result = await authApi.LoginAsync(username, password, otpCode);
 
         // Assert
-        result.Should().BeEquivalentTo(expectedResponse.Data);
+        Assert.Equivalent(expectedResponse.Data, result);
     }
 
     [Theory]
@@ -169,7 +168,7 @@ public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
         var result = await authApi.LogoutAsync(sid);
 
         // Assert
-        result.Should().BeEquivalentTo(expectedResponse);
+        Assert.Equivalent(expectedResponse, result);
     }
 
     [Theory]

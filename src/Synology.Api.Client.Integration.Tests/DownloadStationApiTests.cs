@@ -1,4 +1,3 @@
-using FluentAssertions;
 using Synology.Api.Client.Apis.DownloadStation.Info.Models;
 using Synology.Api.Client.Apis.DownloadStation.Task.Models;
 using Synology.Api.Client.Integration.Tests.Fixtures;
@@ -26,7 +25,7 @@ public class DownloadStationApiTests : IClassFixture<SynologyFixture>
             .ListAsync();
 
         // assert
-        listResponse.Should().NotBeNull();
+        Assert.NotNull(listResponse);
     }
 
     [Fact]
@@ -43,7 +42,7 @@ public class DownloadStationApiTests : IClassFixture<SynologyFixture>
             .CreateAsync(request);
 
         // assert
-        createResponse.Should().NotBeNull();
+        Assert.NotNull(createResponse);
     }
 
     [Fact]
@@ -123,7 +122,7 @@ public class DownloadStationApiTests : IClassFixture<SynologyFixture>
             .TaskEndpoint()
             .ResumeAsync(id);
 
-        resumeResponse.Should().NotBeNull();
+        Assert.NotNull(resumeResponse);
 
         var delRequest = new DownloadStationTaskDeleteRequest
         {
@@ -162,7 +161,7 @@ public class DownloadStationApiTests : IClassFixture<SynologyFixture>
             .TaskEndpoint()
             .PauseAsync(listTask.Task.Last().Id);
 
-        pauseResponse.Should().NotBeNull();
+        Assert.NotNull(pauseResponse);
     }
 
     [Fact]
@@ -174,7 +173,7 @@ public class DownloadStationApiTests : IClassFixture<SynologyFixture>
             .InfoEndpoint()
             .InfoAsync();
 
-        infoResponse.Should().NotBeNull();
+        Assert.NotNull(infoResponse);
     }
 
     [Fact]
@@ -186,7 +185,7 @@ public class DownloadStationApiTests : IClassFixture<SynologyFixture>
             .InfoEndpoint()
             .GetConfigAsync();
 
-        getConfigResponse.Should().NotBeNull();
+        Assert.NotNull(getConfigResponse);
     }
 
     [Fact]
@@ -243,6 +242,6 @@ public class DownloadStationApiTests : IClassFixture<SynologyFixture>
             .InfoEndpoint()
             .SetServerConfigAsync(getConfigResponse);
 
-        getConfigResponseNew.Should().BeEquivalentTo(config);
+        Assert.Equivalent(config, getConfigResponseNew);
     }
 }

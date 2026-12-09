@@ -119,12 +119,15 @@ jobs:
           -p:GeneratePackageOnBuild=false
           -p:Version=${{ steps.version.outputs.value }}
 
+      # Tests run on Microsoft Testing Platform (see "test" in global.json), hence --project.
       - name: Run unit tests
         run: >
-          dotnet test ./src/Synology.Api.Client.Tests/Synology.Api.Client.Tests.csproj
+          dotnet test
+          --project ./src/Synology.Api.Client.Tests/Synology.Api.Client.Tests.csproj
           -c Release
           --no-build
-          --verbosity normal
+          --no-progress
+          --output Detailed
 
       - name: Pack NuGet package
         run: >
@@ -145,8 +148,32 @@ jobs:
             ./artifacts/*.snupkg
           if-no-files-found: error
 
+  # The library's netstandard2.0 build only uses its NuGet dependencies (System.Text.Json,
+  # System.Net.Http.Json, ...) on .NET Framework; on .NET the framework's own copies win.
+  # Running the tests on net48 is what catches a breaking upgrade of those packages.
+  test-netframework:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET (version from global.json)
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Run unit tests on .NET Framework 4.8
+        run: >
+          dotnet test
+          --project ./src/Synology.Api.Client.Tests/Synology.Api.Client.Tests.csproj
+          -c Release
+          -f net48
+          --no-progress
+          --output Detailed
+
   publish:
-    needs: build
+    needs: [build, test-netframework]
     if: needs.build.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:

@@ -1,7 +1,6 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
 using AutoFixture;
-using FluentAssertions;
 using RichardSzalay.MockHttp;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Exceptions;
@@ -55,7 +54,7 @@ public class SynologyHttpClientTests : IClassFixture<SynologyFixture>, IDisposab
         var result = await synologyHttpclient.GetAsync<BaseApiResponse>(_apiInfo, "apiMethod", new Dictionary<string, string?>());
 
         // Assert
-        result.Should().BeEquivalentTo(expectedResponse);
+        Assert.Equivalent(expectedResponse, result);
     }
 
     [Fact]
@@ -82,7 +81,7 @@ public class SynologyHttpClientTests : IClassFixture<SynologyFixture>, IDisposab
         var result = await synologyHttpclient.PostAsync<BaseApiResponse>(_apiInfo, "apiMethod", null);
 
         // Assert
-        result.Should().BeEquivalentTo(expectedResponse);
+        Assert.Equivalent(expectedResponse, result);
     }
 
     [Fact]
@@ -122,6 +121,6 @@ public class SynologyHttpClientTests : IClassFixture<SynologyFixture>, IDisposab
         var synologyApiException = await Assert.ThrowsAsync<SynologyApiException>(() => synologyHttpclient.GetAsync<BaseApiResponse>(_apiInfo, "apiMethod", new Dictionary<string, string?>()));
 
         // Assert
-        synologyApiException.Data.Count.Should().BeGreaterThan(0);
+        Assert.NotEmpty(synologyApiException.Data);
     }
 }

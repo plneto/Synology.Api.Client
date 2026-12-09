@@ -1,5 +1,4 @@
-﻿using FluentAssertions;
-using Synology.Api.Client.Integration.Tests.Fixtures;
+﻿using Synology.Api.Client.Integration.Tests.Fixtures;
 using Xunit;
 
 namespace Synology.Api.Client.Integration.Tests;
@@ -20,7 +19,7 @@ public class InfoApiTests : IClassFixture<SynologyFixture>
         var response = await _fixture.Client.InfoApi().QueryAsync();
 
         // assert
-        response.Should().NotBeNull();
+        Assert.NotNull(response);
     }
 
     [Fact]
@@ -30,14 +29,14 @@ public class InfoApiTests : IClassFixture<SynologyFixture>
         var apisInfo = _fixture.Client.ApisInfo;
 
         // assert
-        apisInfo.InfoApi.Path.Should().NotBeNullOrWhiteSpace();
-        apisInfo.AuthApi.Path.Should().NotBeNullOrWhiteSpace();
-        apisInfo.DownloadStationTaskApi.Path.Should().NotBeNullOrWhiteSpace();
-        apisInfo.FileStationCopyMoveApi.Path.Should().NotBeNullOrWhiteSpace();
-        apisInfo.FileStationCreateFolderApi.Path.Should().NotBeNullOrWhiteSpace();
-        apisInfo.FileStationExtractApi.Path.Should().NotBeNullOrWhiteSpace();
-        apisInfo.FileStationListApi.Path.Should().NotBeNullOrWhiteSpace();
-        apisInfo.FileStationUploadApi.Path.Should().NotBeNullOrWhiteSpace();
-        apisInfo.FileStationSearchApi.Path.Should().NotBeNullOrWhiteSpace();
+        Assert.False(string.IsNullOrWhiteSpace(apisInfo.InfoApi.Path));
+        Assert.False(string.IsNullOrWhiteSpace(apisInfo.AuthApi.Path));
+        Assert.False(string.IsNullOrWhiteSpace(apisInfo.DownloadStationTaskApi.Path));
+        Assert.False(string.IsNullOrWhiteSpace(apisInfo.FileStationCopyMoveApi.Path));
+        Assert.False(string.IsNullOrWhiteSpace(apisInfo.FileStationCreateFolderApi.Path));
+        Assert.False(string.IsNullOrWhiteSpace(apisInfo.FileStationExtractApi.Path));
+        Assert.False(string.IsNullOrWhiteSpace(apisInfo.FileStationListApi.Path));
+        Assert.False(string.IsNullOrWhiteSpace(apisInfo.FileStationUploadApi.Path));
+        Assert.False(string.IsNullOrWhiteSpace(apisInfo.FileStationSearchApi.Path));
     }
 }

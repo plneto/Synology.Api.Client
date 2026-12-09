@@ -4,7 +4,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using AutoFixture;
-using FluentAssertions;
 using RichardSzalay.MockHttp;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Apis.FileStation.Upload;
@@ -101,7 +100,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         var result = await fileStationUploadEndpoint.UploadAsync(FilepathToUpload, _destination, overwrite: true);
 
         // Assert
-        result.Should().BeEquivalentTo(expectedResponse.Data);
+        Assert.Equivalent(expectedResponse.Data, result);
     }
 
     [Fact]
@@ -149,7 +148,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         var result = await fileStationUploadEndpoint.UploadAsync(NonAsciiFileName, _destination, overwrite: true);
 
         // Assert
-        result.Should().BeEquivalentTo(expectedResponse.Data);
+        Assert.Equivalent(expectedResponse.Data, result);
     }
 
     [Theory]
@@ -216,7 +215,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         var result = await fileStationUploadEndpoint.UploadAsync(bytes, fileName, _destination, overwrite: true);
 
         // Assert
-        result.Should().BeEquivalentTo(expectedResponse.Data);
+        Assert.Equivalent(expectedResponse.Data, result);
     }
 
     [Theory]
@@ -226,7 +225,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
     public async Task Upload_Bytes_FileNameIsNullOrWhitespace_ShouldThrow(string? fileName)
     {
         // Arrange
-        var bytes = await _fileSystem.File.ReadAllBytesAsync(FilepathToUpload);
+        var bytes = _fileSystem.File.ReadAllBytes(FilepathToUpload);
         var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
 
         // Act
@@ -275,7 +274,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
     {
         // Arrange
         var notFoundErrorCode = 408;
-        var expectedErrorMessage = ErrorMessages.FileStationApiErrors.GetValueOrDefault(notFoundErrorCode);
+        var expectedErrorMessage = ErrorMessages.FileStationApiErrors[notFoundErrorCode];
 
         var expectedResponse = new ApiResponse<FileStationUploadResponse>
         {
@@ -302,7 +301,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
 
         // Assert
         var apiException = await Assert.ThrowsAsync<SynologyApiException>(actDelegate);
-        apiException.ErrorDescription.Should().BeEquivalentTo(expectedErrorMessage);
+        Assert.Equal(expectedErrorMessage, apiException.ErrorDescription);
     }
 
     [Theory]
@@ -349,6 +348,6 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         var result = await fileStationUploadEndpoint.UploadAsync(FilepathToUpload, _destination, overwrite);
 
         // Assert
-        result.Should().BeEquivalentTo(expectedResponse.Data);
+        Assert.Equivalent(expectedResponse.Data, result);
     }
 }

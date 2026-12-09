@@ -15,12 +15,12 @@ public class SynologyFixture : IAsyncLifetime
         Client = new SynologyClient(DsmUrl);
     }
     
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await Client.LoginAsync(Username, Password, OtpCode);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await Client.LogoutAsync();
     }
