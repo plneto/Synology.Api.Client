@@ -7,9 +7,16 @@
         <!--
             Package major.minor version. Bump it in a PR to release a new major/minor version.
             CI sets the patch automatically: the next patch after the latest vX.Y.* tag, or .0.
-            Local builds get X.Y.0-dev.
         -->
         <VersionMajorMinor>0.5</VersionMajorMinor>
+
+        <!--
+            Default version for LOCAL builds only: X.Y.0-dev.
+            The SDK builds Version from VersionPrefix-VersionSuffix only when Version itself is
+            not set. CI (.github/workflows/nuget.yml) passes -p:Version=X.Y.Z (and PackageVersion),
+            which overrides both, so released packages and DLLs never carry the -dev suffix.
+            Don't set Version in a csproj, or it will override these defaults for local builds.
+        -->
         <VersionPrefix>$(VersionMajorMinor).0</VersionPrefix>
         <VersionSuffix>dev</VersionSuffix>
     </PropertyGroup>

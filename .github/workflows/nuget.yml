@@ -109,6 +109,8 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore ./src/Synology.Api.Client.sln
 
+      # -p:Version overrides the local X.Y.0-dev default (VersionPrefix/VersionSuffix in
+      # Directory.Build.props), so the built DLLs carry the release version without -dev.
       - name: Build solution
         run: >
           dotnet build ./src/Synology.Api.Client.sln
