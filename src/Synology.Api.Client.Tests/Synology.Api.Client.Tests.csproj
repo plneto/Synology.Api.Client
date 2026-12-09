@@ -1,7 +1,16 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
+		<!--
+			net48 runs the tests against the library's netstandard2.0 build on .NET Framework, the
+			only runtime where its NuGet dependencies (System.Text.Json, System.Net.Http.Json, ...)
+			are actually used instead of the framework's built-in copies. .NET Framework only runs
+			on Windows, so net48 is added there (CI runs it on a Windows runner). To check that it
+			compiles elsewhere, build with -p:IncludeNetFramework=true.
+		-->
+		<TargetFrameworks>net10.0</TargetFrameworks>
+		<TargetFrameworks Condition="'$(OS)' == 'Windows_NT' Or '$(IncludeNetFramework)' == 'true'">net10.0;net48</TargetFrameworks>
+		<OutputType>Exe</OutputType>
 		<LangVersion>latest</LangVersion>
 		<IsPackable>false</IsPackable>
 		<Nullable>enable</Nullable>
@@ -9,20 +18,15 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
-		<PackageReference Include="xunit" Version="2.9.2" />
-		<PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
-			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-			<PrivateAssets>all</PrivateAssets>
-		</PackageReference>
-		<PackageReference Include="coverlet.collector" Version="6.0.2">
-			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-			<PrivateAssets>all</PrivateAssets>
-		</PackageReference>
+		<PackageReference Include="xunit.v3" Version="4.0.4" />
 		<PackageReference Include="AutoFixture" Version="4.18.1" />
-		<PackageReference Include="FluentAssertions" Version="7.0.0" />
 		<PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="21.1.7" />
-		<PackageReference Include="RichardSzalay.MockHttp" Version="7.0.0" />
+		<PackageReference Include="RichardSzalay.MockHttp" Version="7.1.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Implicit on .NET, not on .NET Framework. -->
+		<Using Include="System.Net.Http" />
 	</ItemGroup>
 
 	<ItemGroup>

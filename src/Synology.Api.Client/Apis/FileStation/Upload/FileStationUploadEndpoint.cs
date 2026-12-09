@@ -97,7 +97,7 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
         return SendRequest(GetFileContent(stream, filename), destination, overwrite);
     }
 
-    private Task<FileStationUploadResponse> SendRequest(StreamContent fileContent, string destination, bool overwrite)
+    private async Task<FileStationUploadResponse> SendRequest(StreamContent fileContent, string destination, bool overwrite)
     {
         var boundary = Guid.NewGuid().ToString();
 
@@ -120,11 +120,12 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
             formData.Add(GetStringContent("overwrite", overwriteValue));
             //formData.Add(GetStringContent("create_parents", "true/false"));
 
-            //prevent ObjectDisposedException
-            //await fileContent.LoadIntoBufferAsync();
             formData.Add(fileContent);
 
-            return _synologyHttpClient.PostAsync<FileStationUploadResponse>(_apiInfo, "upload", formData, _session);
+            // Await inside the using block: formData (and the file content it owns) must stay
+            // alive until the request body has been sent, or the upload fails with
+            // ObjectDisposedException.
+            return await _synologyHttpClient.PostAsync<FileStationUploadResponse>(_apiInfo, "upload", formData, _session);
         }
     }
 

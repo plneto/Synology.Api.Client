@@ -83,7 +83,14 @@ public class SynologyHttpClient : ISynologyHttpClient
             query["_sid"] = session.Sid;
         }
 
-        return query.ToString()!;
+        // Don't use query.ToString(): on .NET Framework it encodes non-ASCII characters in the
+        // obsolete %uXXXX form, which DSM doesn't decode. Uri.EscapeDataString percent-encodes
+        // UTF-8 the same way on every runtime.
+        return string.Join("&", query.AllKeys.Select(key =>
+        {
+            var value = Uri.EscapeDataString(query[key] ?? string.Empty);
+            return key is null ? value : Uri.EscapeDataString(key) + "=" + value;
+        }));
     }
 
     private async Task<T> HandleSynologyResponse<T>(HttpResponseMessage httpResponse, IApiInfo apiInfo, string apiMethod)

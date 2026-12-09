@@ -1,5 +1,4 @@
 ﻿using System.Text;
-using FluentAssertions;
 using Synology.Api.Client.Apis.FileStation.List.Models;
 using Synology.Api.Client.Apis.FileStation.Search.Models;
 using Synology.Api.Client.Integration.Tests.Fixtures;
@@ -27,7 +26,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .ListSharesAsync();
 
         // assert
-        listShareResponse.Should().NotBeNull();
+        Assert.NotNull(listShareResponse);
     }
 
     [Fact]
@@ -45,7 +44,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .ListAsync(request);
 
         // assert
-        listResponse.Should().NotBeNull();
+        Assert.NotNull(listResponse);
     }
 
     [Fact]
@@ -66,7 +65,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .ListAsync(request);
 
         // assert
-        listResponse.Should().NotBeNull();
+        Assert.NotNull(listResponse);
     }
 
     [Fact]
@@ -88,7 +87,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .ListAsync(request);
 
         // assert
-        listResponse.Should().NotBeNull();
+        Assert.NotNull(listResponse);
     }
 
     [Fact]
@@ -106,7 +105,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .UploadAsync(filePath, destination, true);
 
         // assert
-        uploadResponse.Should().NotBeNull();
+        Assert.NotNull(uploadResponse);
     }
 
     [Fact]
@@ -124,7 +123,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .UploadAsync(helloWorld, "hello.txt", destination, true);
 
         // assert
-        uploadResponse.Should().NotBeNull();
+        Assert.NotNull(uploadResponse);
     }
 
     [Fact]
@@ -142,7 +141,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .UploadAsync(source, "hello.txt", destination, true);
 
         // assert
-        uploadResponse.Should().NotBeNull();
+        Assert.NotNull(uploadResponse);
     }
 
     [Fact]
@@ -160,7 +159,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .StartAsync(filePath, destination, true);
 
         // assert
-        listResponse.Should().NotBeNull();
+        Assert.NotNull(listResponse);
     }
 
     [Fact]
@@ -177,7 +176,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .ListFilesAsync(filePath);
 
         // assert
-        listResponse.Should().NotBeNull();
+        Assert.NotNull(listResponse);
     }
 
     [Fact]
@@ -195,7 +194,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .StartCopyAsync([filePath], destination, true);
 
         // assert
-        startCopyResponse.Should().NotBeNull();
+        Assert.NotNull(startCopyResponse);
     }
 
     [Fact]
@@ -213,7 +212,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .StartMoveAsync([filePath], destination, true);
 
         // assert
-        startCopyResponse.Should().NotBeNull();
+        Assert.NotNull(startCopyResponse);
     }
 
     [Fact]
@@ -230,7 +229,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .GetStatusAsync(taskId);
 
         // assert
-        copyStatusResponse.Should().NotBeNull();
+        Assert.NotNull(copyStatusResponse);
     }
 
     [Fact]
@@ -247,7 +246,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .StopAsync(taskId);
 
         // assert
-        stopCopyResponse.Success.Should().BeTrue();
+        Assert.True(stopCopyResponse.Success);
     }
 
     [Fact]
@@ -268,7 +267,8 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .CreateAsync(paths, createParentFolders: true);
 
         // assert
-        createFolderResponse.Folders.Should().NotBeNullOrEmpty();
+        Assert.NotNull(createFolderResponse.Folders);
+        Assert.NotEmpty(createFolderResponse.Folders);
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .StartAsync(request);
 
         // assert
-        startSearchResponse.TaskId.Should().NotBeNullOrWhiteSpace();
+        Assert.False(string.IsNullOrWhiteSpace(startSearchResponse.TaskId));
     }
 
     [Fact]
@@ -307,6 +307,6 @@ public class FileStationApiTests : IClassFixture<SynologyFixture>
             .ListAsync(taskId);
 
         // assert
-        listSearchResponse.Should().NotBeNull();
+        Assert.NotNull(listSearchResponse);
     }
 }

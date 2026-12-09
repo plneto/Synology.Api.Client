@@ -1,5 +1,4 @@
-﻿using FluentAssertions;
-using Synology.Api.Client.Integration.Tests.Fixtures;
+﻿using Synology.Api.Client.Integration.Tests.Fixtures;
 using Xunit;
 
 namespace Synology.Api.Client.Integration.Tests;
@@ -24,7 +23,7 @@ public class AuthApiTests : IClassFixture<SynologyFixture>
         );
 
         // assert
-        loginResult.Sid.Should().NotBeNullOrWhiteSpace();
+        Assert.False(string.IsNullOrWhiteSpace(loginResult.Sid));
     }
 
     [Fact]
@@ -40,8 +39,8 @@ public class AuthApiTests : IClassFixture<SynologyFixture>
         var logoutResult = await _fixture.Client.AuthApi().LogoutAsync(loginResult.Sid);
 
         // assert
-        loginResult.Sid.Should().NotBeNullOrWhiteSpace();
+        Assert.False(string.IsNullOrWhiteSpace(loginResult.Sid));
 
-        logoutResult.Success.Should().BeTrue();
+        Assert.True(logoutResult.Success);
     }
 }

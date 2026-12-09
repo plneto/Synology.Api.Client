@@ -1,4 +1,4 @@
-﻿using FluentAssertions;
+﻿using System.Text.Json;
 using Synology.Api.Client.Extensions;
 using Xunit;
 
@@ -16,7 +16,7 @@ public class StringArrayExtensionsTests
         var result = words.ToJsonArray();
 
         // assert
-        result.Should().BeEquivalentTo(@"[""Hello"",""World""]");
+        Assert.Equal(@"[""Hello"",""World""]", result);
     }
 
     [Fact]
@@ -29,6 +29,30 @@ public class StringArrayExtensionsTests
         var result = words.ToJsonArray();
 
         // assert
-        result.Should().BeEquivalentTo("[]");
+        Assert.Equal("[]", result);
+    }
+    [Theory]
+    [InlineData("/home/plain")]
+    [InlineData("/home/with space")]
+    [InlineData("/home/\"quoted\" and \\backslash")]
+    [InlineData("/home/été/文件 <b>&'")]
+    [InlineData("/home/tab\tnewline\n")]
+    public void ToJsonArray_ProducesValidJsonThatRoundTrips(string path)
+    {
+        // DSM parses this as JSON, so whatever escaping the serializer chooses, the value must survive.
+        var json = path.ToJsonArray();
+
+        Assert.StartsWith("[", json);
+        Assert.Equal(new[] { path }, JsonSerializer.Deserialize<string[]>(json)!);
+    }
+
+    [Fact]
+    public void ToJsonArray_MultiplePaths_KeepsOrder()
+    {
+        string[] paths = ["/home/b", "/home/a é", "/home/c"];
+
+        var json = paths.ToJsonArray();
+
+        Assert.Equal(paths, JsonSerializer.Deserialize<string[]>(json)!);
     }
 }
