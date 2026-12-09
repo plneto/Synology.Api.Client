@@ -2,7 +2,14 @@ name: Build, Pack, and Publish NuGet
 
 # Publishing uses NuGet trusted publishing (OIDC): no API key is stored.
 # The nuget.org policy is tied to this file name (nuget.yml); keep it in sync if renamed.
-# A release is published only by pushing a tag such as v0.5.0 or v0.5.0-beta.1.
+#
+# Releases:
+#   - Every push to master (i.e. every merged PR) publishes a patch release: the latest
+#     stable vX.Y.Z tag with the patch bumped (INITIAL_VERSION if there are no tags yet),
+#     and tags the commit with it.
+#   - To bump major/minor or publish a prerelease, push a tag by hand, e.g. v0.6.0 or
+#     v0.6.0-beta.1. Later merges continue from the latest stable tag.
+#   - Pull requests and manual runs only build, test and pack (version 0.0.0-ci.<run>).
 
 on:
   push:
@@ -18,13 +25,27 @@ on:
 permissions:
   contents: read
 
+# Run master/tag pushes one at a time so two merges can't claim the same version.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  INITIAL_VERSION: '0.5.0'
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      release: ${{ steps.version.outputs.release }}
+      create_tag: ${{ steps.version.outputs.create_tag }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags are needed to compute the next version
 
       - name: Setup .NET (version from global.json)
         uses: actions/setup-dotnet@v6
@@ -35,22 +56,42 @@ jobs:
         id: version
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
-          if [ "$REF_TYPE" = "tag" ]; then
+          RELEASE=false
+          CREATE_TAG=false
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            # Manual release: version comes from the tag.
             VERSION="${REF_NAME#v}"
             if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
               echo "::error::Tag '$REF_NAME' is not a valid version tag (expected v1.2.3 or v1.2.3-beta.1)."
               exit 1
             fi
+            RELEASE=true
+          elif [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" = "master" ]; then
+            # Automatic release: bump the patch of the latest stable tag.
+            LATEST=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+            if [ -z "$LATEST" ]; then
+              VERSION="$INITIAL_VERSION"
+            else
+              IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST#v}"
+              VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+            fi
+            RELEASE=true
+            CREATE_TAG=true
           else
-            # Non-release builds get a clearly non-publishable CI version.
+            # Pull requests and manual runs: never published.
             VERSION="0.0.0-ci.${RUN_NUMBER}"
           fi
-          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Package version: $VERSION"
+          {
+            echo "value=$VERSION"
+            echo "release=$RELEASE"
+            echo "create_tag=$CREATE_TAG"
+          } >> "$GITHUB_OUTPUT"
+          echo "Package version: $VERSION (release: $RELEASE, create tag: $CREATE_TAG)"
 
       - name: Restore dependencies
         run: dotnet restore ./src/Synology.Api.Client.sln
@@ -91,10 +132,10 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: needs.build.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write # to push the release tag on automatic releases
       id-token: write # required for NuGet trusted publishing (OIDC)
 
     steps:
@@ -103,6 +144,27 @@ jobs:
         with:
           sparse-checkout: global.json
           sparse-checkout-cone-mode: false
+
+      # Tag before pushing to NuGet: if the tag already exists on another commit, stop here.
+      # Tags pushed with GITHUB_TOKEN don't trigger another workflow run.
+      - name: Create release tag
+        if: needs.build.outputs.create_tag == 'true'
+        env:
+          TAG: v${{ needs.build.outputs.version }}
+        run: |
+          # Prefer the peeled commit (annotated tags), else the tag ref itself (lightweight tags).
+          REMOTE_SHA=$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)
+          [ -n "$REMOTE_SHA" ] || REMOTE_SHA=$(git ls-remote origin "refs/tags/$TAG" | cut -f1)
+          if [ -n "$REMOTE_SHA" ]; then
+            if [ "$REMOTE_SHA" = "$GITHUB_SHA" ]; then
+              echo "Tag $TAG already points at this commit (re-run); continuing."
+              exit 0
+            fi
+            echo "::error::Tag $TAG already exists on another commit ($REMOTE_SHA)."
+            exit 1
+          fi
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
 
       - name: Download NuGet artifacts
         uses: actions/download-artifact@v8
