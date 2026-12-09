@@ -1,5 +1,16 @@
 name: Build, Pack, and Publish NuGet
 
+# Publishing uses NuGet trusted publishing (OIDC): no API key is stored.
+# The nuget.org policy is tied to this file name (nuget.yml); keep it in sync if renamed.
+#
+# Releases:
+#   - Major.minor comes from VersionMajorMinor in Directory.Build.props; bump it in a PR.
+#   - Every push to master (i.e. every merged PR) publishes X.Y.<next patch>: one more than
+#     the latest vX.Y.* tag, or X.Y.0 if there is none, and tags the commit with it.
+#   - Prereleases: push a tag by hand, e.g. v0.6.0-beta.1.
+#   - Pull requests and manual runs only build, test and pack (version 0.0.0-ci.<run>).
+#   - Every run fails if VersionMajorMinor is lower than the latest release tag.
+
 on:
   push:
     branches:
@@ -10,44 +21,96 @@ on:
     branches:
       - master
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Package version (optional, e.g. 0.4.1)'
-        required: false
-        type: string
+
+permissions:
+  contents: read
+
+# Run master/tag pushes one at a time so two merges can't claim the same version.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-and-pack:
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      release: ${{ steps.version.outputs.release }}
+      create_tag: ${{ steps.version.outputs.create_tag }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # tags are needed to compute the next version
 
-      - name: Setup .NET 10
+      - name: Setup .NET (version from global.json)
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
 
       - name: Determine package version
         id: version
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          if [ -n "${{ inputs.version }}" ]; then
-            VERSION="${{ inputs.version }}"
-          elif [ "${{ github.ref_type }}" = "tag" ]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="0.4.${{ github.run_number }}"
+          MAJOR_MINOR=$(dotnet msbuild ./src/Synology.Api.Client/Synology.Api.Client.csproj -getProperty:VersionMajorMinor | tr -d '[:space:]')
+          if ! [[ "$MAJOR_MINOR" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=Directory.Build.props::VersionMajorMinor must look like 1.2, got '$MAJOR_MINOR'."
+            exit 1
           fi
-          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Package version: $VERSION"
+
+          # Refuse to go backwards: VersionMajorMinor must be >= the latest stable release tag.
+          LATEST=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST" ]; then
+            LATEST_MM=$(echo "${LATEST#v}" | cut -d. -f1,2)
+            LOWEST=$(printf '%s\n%s\n' "$MAJOR_MINOR" "$LATEST_MM" | sort -V | head -n 1)
+            if [ "$MAJOR_MINOR" != "$LATEST_MM" ] && [ "$LOWEST" = "$MAJOR_MINOR" ]; then
+              echo "::error file=Directory.Build.props::VersionMajorMinor $MAJOR_MINOR is lower than the latest release $LATEST."
+              exit 1
+            fi
+          fi
+
+          RELEASE=false
+          CREATE_TAG=false
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            # Manual release: version comes from the tag.
+            VERSION="${REF_NAME#v}"
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Tag '$REF_NAME' is not a valid version tag (expected v1.2.3 or v1.2.3-beta.1)."
+              exit 1
+            fi
+            RELEASE=true
+          elif [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" = "master" ]; then
+            # Automatic release: next patch within VersionMajorMinor.
+            LAST_PATCH=$(git tag -l "v${MAJOR_MINOR}.*" | grep -E "^v${MAJOR_MINOR//./\\.}\.[0-9]+$" | sed "s/^v${MAJOR_MINOR}\.//" | sort -n | tail -n 1 || true)
+            if [ -z "$LAST_PATCH" ]; then
+              VERSION="${MAJOR_MINOR}.0"
+            else
+              VERSION="${MAJOR_MINOR}.$((LAST_PATCH + 1))"
+            fi
+            RELEASE=true
+            CREATE_TAG=true
+          else
+            # Pull requests and manual runs: never published.
+            VERSION="0.0.0-ci.${RUN_NUMBER}"
+          fi
+          {
+            echo "value=$VERSION"
+            echo "release=$RELEASE"
+            echo "create_tag=$CREATE_TAG"
+          } >> "$GITHUB_OUTPUT"
+          echo "Package version: $VERSION (release: $RELEASE, create tag: $CREATE_TAG)"
 
       - name: Restore dependencies
         run: dotnet restore ./src/Synology.Api.Client.sln
 
+      # -p:Version overrides the local X.Y.0-dev default (VersionPrefix/VersionSuffix in
+      # Directory.Build.props), so the built DLLs carry the release version without -dev.
       - name: Build solution
         run: >
           dotnet build ./src/Synology.Api.Client.sln
@@ -72,7 +135,6 @@ jobs:
           --include-symbols
           -p:SymbolPackageFormat=snupkg
           -p:PackageVersion=${{ steps.version.outputs.value }}
-          -p:ContinuousIntegrationBuild=true
 
       - name: Upload NuGet artifacts
         uses: actions/upload-artifact@v7
@@ -83,18 +145,64 @@ jobs:
             ./artifacts/*.snupkg
           if-no-files-found: error
 
-      - name: Push to NuGet
-        if: github.event_name != 'pull_request'
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-        shell: bash
-        run: |
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo "::warning::NUGET_API_KEY secret is not set; skipping NuGet push."
-            exit 0
-          fi
+  publish:
+    needs: build
+    if: needs.build.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to push the release tag on automatic releases
+      id-token: write # required for NuGet trusted publishing (OIDC)
 
-          dotnet nuget push "./artifacts/*.nupkg" \
-            --api-key "$NUGET_API_KEY" \
-            --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate
+    steps:
+      - name: Checkout repository (for global.json)
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+
+      # Tag before pushing to NuGet: if the tag already exists on another commit, stop here.
+      # Tags pushed with GITHUB_TOKEN don't trigger another workflow run.
+      - name: Create release tag
+        if: needs.build.outputs.create_tag == 'true'
+        env:
+          TAG: v${{ needs.build.outputs.version }}
+        run: |
+          # Prefer the peeled commit (annotated tags), else the tag ref itself (lightweight tags).
+          REMOTE_SHA=$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)
+          [ -n "$REMOTE_SHA" ] || REMOTE_SHA=$(git ls-remote origin "refs/tags/$TAG" | cut -f1)
+          if [ -n "$REMOTE_SHA" ]; then
+            if [ "$REMOTE_SHA" = "$GITHUB_SHA" ]; then
+              echo "Tag $TAG already points at this commit (re-run); continuing."
+              exit 0
+            fi
+            echo "::error::Tag $TAG already exists on another commit ($REMOTE_SHA)."
+            exit 1
+          fi
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+
+      - name: Download NuGet artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: ./artifacts
+
+      - name: Setup .NET (version from global.json)
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: NuGet login (trusted publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: paulon
+
+      - name: Push to NuGet
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: >
+          dotnet nuget push "./artifacts/*.nupkg"
+          --api-key "$NUGET_API_KEY"
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate

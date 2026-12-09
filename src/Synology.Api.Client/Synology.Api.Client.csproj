@@ -7,7 +7,6 @@
 		<Authors>Paulo Lemos Neto</Authors>
 		<Copyright>Copyright Paulo Lemos Neto</Copyright>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
-		<Version>0.0.1</Version>
 		<Description>.NET/C# client for the Synology DSM API</Description>
 		<PackageProjectUrl>https://github.com/plneto/Synology.Api.Client</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/plneto/Synology.Api.Client</RepositoryUrl>
@@ -16,7 +15,7 @@
 		<SymbolPackageFormat>snupkg</SymbolPackageFormat>
 		<PackageTags>synology;api;client;dsm;diskstation</PackageTags>
 		<PublishRepositoryUrl>true</PublishRepositoryUrl>
-		<ContinuousIntegrationBuild Condition="'$(APPVEYOR)' == 'True' Or '$(APPVEYOR)' == 'true' Or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+		<ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
 		<EmbedUntrackedSources>true</EmbedUntrackedSources>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 	</PropertyGroup>
