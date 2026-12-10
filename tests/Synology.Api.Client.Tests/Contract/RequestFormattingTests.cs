@@ -1,10 +1,9 @@
-using System.Net;
 using System.Text;
-using RichardSzalay.MockHttp;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Apis.FileStation.Upload;
 using Synology.Api.Client.Session;
 using Synology.Api.Client.Shared.Models;
+using Synology.Api.Client.Tests.Fakes;
 using Synology.Api.Client.Tests.Fixtures;
 using Xunit;
 
@@ -15,67 +14,21 @@ namespace Synology.Api.Client.Tests.Contract;
 /// multipart upload format DSM is picky about. These guard against HTTP stack or dependency
 /// upgrades that change encoding or header formatting.
 /// </summary>
-public class RequestFormattingTests : IClassFixture<SynologyFixture>, IDisposable
+public class RequestFormattingTests : IClassFixture<SynologyFixture>
 {
     private const string SuccessJson = """{"data":{"blSkip":false,"file":"f","pid":1,"progress":100},"success":true}""";
 
     private readonly SynologyFixture _synologyFixture;
-    private readonly MockHttpMessageHandler _mockHttp = new();
-
-    private HttpRequestMessage? _request;
-    private string? _requestBody;
-    private List<(string Disposition, string? ContentType, bool IsFile)> _multipartParts = [];
+    private readonly FakeHttpMessageHandler _handler = FakeHttpMessageHandler.RespondingWithJson(SuccessJson);
 
     public RequestFormattingTests(SynologyFixture synologyFixture)
     {
         _synologyFixture = synologyFixture;
-
-        // Capture the request (and its body, while the content is still alive) and answer with success.
-        _mockHttp.When("*").Respond(async request =>
-        {
-            _request = request;
-            _requestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync();
-
-            // The library disposes the content once the request completes, so record the parts now.
-            if (request.Content is MultipartFormDataContent multipart)
-            {
-                _multipartParts = multipart
-                    .Select(part => (
-                        string.Join(";", part.Headers.GetValues("Content-Disposition")),
-                        part.Headers.ContentType?.ToString(),
-                        part is StreamContent))
-                    .ToList();
-            }
-
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(SuccessJson, Encoding.UTF8, "application/json")
-            };
-        });
-    }
-
-    public void Dispose()
-    {
-        _mockHttp.Dispose();
     }
 
     private SynologyHttpClient CreateClient()
     {
-        var httpClient = _mockHttp.ToHttpClient();
-        httpClient.BaseAddress = _synologyFixture.BaseUri;
-        httpClient.Timeout = TimeSpan.FromSeconds(10); // fail fast instead of hanging for the 100 s default
-        return new SynologyHttpClient(httpClient);
-    }
-
-    /// <summary>Parses a query string the way a server does (form encoding: '+' is a space).</summary>
-    private static Dictionary<string, string> ParseQuery(Uri uri)
-    {
-        return uri.Query.TrimStart('?')
-            .Split(['&'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(pair => pair.Split(['='], 2))
-            .ToDictionary(
-                parts => Uri.UnescapeDataString(parts[0].Replace('+', ' ')),
-                parts => parts.Length > 1 ? Uri.UnescapeDataString(parts[1].Replace('+', ' ')) : "");
+        return new SynologyHttpClient(_handler.CreateHttpClient(_synologyFixture.BaseUri));
     }
 
     [Fact]
@@ -88,8 +41,9 @@ public class RequestFormattingTests : IClassFixture<SynologyFixture>, IDisposabl
             ["folder_path"] = "/home"
         }, new SynologySession("my-sid"));
 
-        Assert.Equal(HttpMethod.Get, _request!.Method);
-        Assert.Equal("http://dsm-url.com/webapi/entry.cgi", _request.RequestUri!.GetLeftPart(UriPartial.Path));
+        var request = _handler.SingleRequest;
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("http://dsm-url.com/webapi/entry.cgi", request.Path);
         Assert.Equivalent(new Dictionary<string, string>
         {
             ["api"] = "SYNO.FileStation.List",
@@ -98,7 +52,7 @@ public class RequestFormattingTests : IClassFixture<SynologyFixture>, IDisposabl
             ["folder_path"] = "/home",
             ["session"] = "FileStation",
             ["_sid"] = "my-sid"
-        }, ParseQuery(_request.RequestUri), strict: true);
+        }, request.Query, strict: true);
     }
 
     [Theory]
@@ -113,10 +67,10 @@ public class RequestFormattingTests : IClassFixture<SynologyFixture>, IDisposabl
         await CreateClient().GetAsync<BaseApiResponse>(_synologyFixture.ApisInfo.InfoApi, "query",
             new Dictionary<string, string?> { ["value"] = value });
 
-        var query = _request!.RequestUri!.Query;
-        Assert.DoesNotContain(" ", query);
-        Assert.DoesNotContain("#", query);
-        Assert.Equal(value, ParseQuery(_request.RequestUri)["value"]);
+        var request = _handler.SingleRequest;
+        Assert.DoesNotContain(" ", request.Uri.Query);
+        Assert.DoesNotContain("#", request.Uri.Query);
+        Assert.Equal(value, request.Query["value"]);
     }
 
     [Fact]
@@ -125,8 +79,9 @@ public class RequestFormattingTests : IClassFixture<SynologyFixture>, IDisposabl
         await CreateClient().PostAsync<BaseApiResponse>(_synologyFixture.ApisInfo.InfoApi, "m",
             new StringContent("x"), new SynologySession("Bxk1sF3sKpJ8g1520PDN634100_-x"));
 
-        Assert.Equal(HttpMethod.Post, _request!.Method);
-        Assert.Equal("Bxk1sF3sKpJ8g1520PDN634100_-x", ParseQuery(_request.RequestUri!)["_sid"]);
+        var request = _handler.SingleRequest;
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("Bxk1sF3sKpJ8g1520PDN634100_-x", request.Query["_sid"]);
     }
 
     [Fact]
@@ -137,16 +92,17 @@ public class RequestFormattingTests : IClassFixture<SynologyFixture>, IDisposabl
 
         await endpoint.UploadAsync(Encoding.UTF8.GetBytes("file body"), "文件 été.txt", "/home/dest", overwrite: true);
 
-        var contentType = _request!.Content!.Headers.ContentType!;
+        var request = _handler.SingleRequest;
+        var contentType = request.ContentType!;
         Assert.Equal("multipart/form-data", contentType.MediaType);
 
         // DSM rejects the request if the boundary is quoted.
         var boundary = Assert.Single(contentType.Parameters, p => p.Name == "boundary").Value!;
         Assert.False(boundary.StartsWith("\""), $"boundary must not be quoted: {boundary}");
-        Assert.NotNull(_requestBody);
-        Assert.Contains("--" + boundary, _requestBody);
+        Assert.NotNull(request.Body);
+        Assert.Contains("--" + boundary, request.Body);
 
-        var fields = _multipartParts.Where(p => !p.IsFile).ToList();
+        var fields = request.Parts.Where(p => !p.IsFile).ToList();
         Assert.Equal(
         [
             "form-data; name=\"api\"",
@@ -159,15 +115,15 @@ public class RequestFormattingTests : IClassFixture<SynologyFixture>, IDisposabl
         // DSM rejects form fields that have a Content-Type header.
         Assert.All(fields, p => Assert.Null(p.ContentType));
 
-        Assert.Contains("SYNO.FileStation.Upload", _requestBody);
-        Assert.Contains("upload", _requestBody);
-        Assert.Contains("/home/dest", _requestBody);
-        Assert.Contains("file body", _requestBody);
+        Assert.Contains("SYNO.FileStation.Upload", request.Body);
+        Assert.Contains("upload", request.Body);
+        Assert.Contains("/home/dest", request.Body);
+        Assert.Contains("file body", request.Body);
 
         // Overwrite is "true"/"false" for API version < 3.
-        Assert.Matches("name=\"overwrite\"\\s+true", _requestBody);
+        Assert.Matches("name=\"overwrite\"\\s+true", request.Body);
 
-        var filePart = Assert.Single(_multipartParts, p => p.IsFile);
+        var filePart = Assert.Single(request.Parts, p => p.IsFile);
         Assert.Contains("filename*=UTF-8''" + Uri.EscapeDataString("文件 été.txt"), filePart.Disposition);
     }
 
@@ -181,7 +137,8 @@ public class RequestFormattingTests : IClassFixture<SynologyFixture>, IDisposabl
 
         await endpoint.UploadAsync([1, 2, 3], "f.bin", "/home", overwrite);
 
-        Assert.NotNull(_requestBody);
-        Assert.Matches("name=\"overwrite\"\\s+" + expected, _requestBody);
+        var body = _handler.SingleRequest.Body;
+        Assert.NotNull(body);
+        Assert.Matches("name=\"overwrite\"\\s+" + expected, body);
     }
 }

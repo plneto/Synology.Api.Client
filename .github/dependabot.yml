@@ -14,14 +14,9 @@ updates:
     commit-message:
       prefix: deps
     groups:
-      # TestingHelpers must stay on the same version as System.IO.Abstractions.
-      system-io-abstractions:
-        patterns:
-          - System.IO.Abstractions*
       test-packages:
         patterns:
           - xunit*
-          - RichardSzalay.MockHttp
       dependencies:
         patterns:
           - '*'

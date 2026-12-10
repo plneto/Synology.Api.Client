@@ -1,9 +1,4 @@
-﻿using System.IO.Abstractions;
-using System.IO.Abstractions.TestingHelpers;
-using System.Net;
-using System.Net.Http.Json;
-using System.Text;
-using RichardSzalay.MockHttp;
+﻿using System.Text;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Apis.FileStation.Upload;
 using Synology.Api.Client.Apis.FileStation.Upload.Models;
@@ -11,6 +6,7 @@ using Synology.Api.Client.Errors;
 using Synology.Api.Client.Exceptions;
 using Synology.Api.Client.Session;
 using Synology.Api.Client.Shared.Models;
+using Synology.Api.Client.Tests.Fakes;
 using Synology.Api.Client.Tests.Fixtures;
 using Xunit;
 
@@ -18,54 +14,69 @@ namespace Synology.Api.Client.Tests;
 
 public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>, IDisposable
 {
+    private const string FileName = "myfile.txt";
+    private const string NonAsciiFileName = "文件.txt";
+
     private readonly SynologyFixture _synologyFixture;
     private readonly IApiInfo _apiInfo;
-    private readonly MockHttpMessageHandler _mockHttp;
     private readonly Uri _baseUriWithApiPath;
-    private readonly IFileSystem _fileSystem;
     private readonly ISynologySession _session;
     private readonly string _destination;
-
-    private const string FilepathToUpload = @"c:\myfile.txt";
-    private const string NonAsciiFileName = "文件.txt";
+    private readonly string _tempDirectory;
+    private readonly string _filePathToUpload;
+    private readonly string _nonAsciiFilePathToUpload;
 
     public FileStationApiUploadEndpointTests(SynologyFixture synologyFixture)
     {
         _synologyFixture = synologyFixture;
         _apiInfo = _synologyFixture.ApisInfo.FileStationUploadApi;
-        _mockHttp = new MockHttpMessageHandler();
         _baseUriWithApiPath = _synologyFixture.GetBaseUriWithPath(_apiInfo.Path);
         _session = new SynologySession(SynologyFixture.ExampleSid);
         _destination = "/home/uploads";
 
-        _fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            {FilepathToUpload, new MockFileData("Test file")},
-            {NonAsciiFileName, new MockFileData("Test file")},
-        });
+        // Real files in a per-test temp folder: UploadAsync(filePath, ...) reads from disk.
+        _tempDirectory = Path.Combine(Path.GetTempPath(), "Synology.Api.Client.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDirectory);
+
+        _filePathToUpload = Path.Combine(_tempDirectory, FileName);
+        _nonAsciiFilePathToUpload = Path.Combine(_tempDirectory, NonAsciiFileName);
+        File.WriteAllText(_filePathToUpload, "Test file");
+        File.WriteAllText(_nonAsciiFilePathToUpload, "Test file");
     }
 
     public void Dispose()
     {
-        _mockHttp.Dispose();
+        Directory.Delete(_tempDirectory, recursive: true);
     }
 
     #region helper methods
 
-    private IFileStationUploadEndpoint GetFileStationUploadEndpoint(IApiInfo? apiInfoToUse = null)
+    private static ApiResponse<FileStationUploadResponse> SuccessResponse()
     {
-        var httpClient = _mockHttp.ToHttpClient();
-        httpClient.BaseAddress = _synologyFixture.BaseUri;
+        return new ApiResponse<FileStationUploadResponse>
+        {
+            Success = true,
+            Data = new FileStationUploadResponse { BlSkip = false, File = FileName, Pid = 12345, Progress = 100 }
+        };
+    }
 
-        var synologyHttpClient = new SynologyHttpClient(httpClient);
+    private IFileStationUploadEndpoint GetFileStationUploadEndpoint(FakeHttpMessageHandler handler, IApiInfo? apiInfoToUse = null)
+    {
+        var synologyHttpClient = new SynologyHttpClient(handler.CreateHttpClient(_synologyFixture.BaseUri));
 
-        var result = new FileStationUploadEndpoint(
-            synologyHttpClient,
-            apiInfoToUse ?? _apiInfo,
-            _session,
-            _fileSystem);
+        return new FileStationUploadEndpoint(synologyHttpClient, apiInfoToUse ?? _apiInfo, _session);
+    }
 
-        return result;
+    private IFileStationUploadEndpoint GetFileStationUploadEndpoint()
+    {
+        return GetFileStationUploadEndpoint(FakeHttpMessageHandler.RespondingWith(SuccessResponse()));
+    }
+
+    private void AssertPostedToUploadUrlWithSid(RecordedRequest request)
+    {
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(_baseUriWithApiPath.ToString(), request.Path);
+        Assert.Equal(_session.Sid, request.Query["_sid"]);
     }
 
     #endregion
@@ -76,27 +87,18 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
     public async Task Upload_FilePath_ShouldCallCorrectUrl()
     {
         // Arrange
-        var expectedResponse = new ApiResponse<FileStationUploadResponse>
-        {
-            Success = true,
-            Data = new FileStationUploadResponse { BlSkip = false, File = "myfile.txt", Pid = 12345, Progress = 100 }
-        };
-
-        //expect certain request to server
-        var request = _mockHttp.Expect(HttpMethod.Post, _baseUriWithApiPath.ToString())
-            .WithQueryString(new Dictionary<string, string>
-            {
-                {"_sid", _session.Sid}
-            });
-
-        request.Respond(HttpStatusCode.OK, JsonContent.Create(expectedResponse));
-
-        var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
+        var expectedResponse = SuccessResponse();
+        var handler = FakeHttpMessageHandler.RespondingWith(expectedResponse);
+        var fileStationUploadEndpoint = GetFileStationUploadEndpoint(handler);
 
         // Act
-        var result = await fileStationUploadEndpoint.UploadAsync(FilepathToUpload, _destination, overwrite: true);
+        var result = await fileStationUploadEndpoint.UploadAsync(_filePathToUpload, _destination, overwrite: true);
 
         // Assert
+        var request = handler.SingleRequest;
+        AssertPostedToUploadUrlWithSid(request);
+        Assert.Contains("Test file", request.Body);
+        Assert.Contains($"filename=\"{FileName}\"", Assert.Single(request.Parts, p => p.IsFile).Disposition);
         Assert.Equivalent(expectedResponse.Data, result);
     }
 
@@ -104,47 +106,27 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
     public async Task Upload_WhenTheFilenameHasNonAsciiCharacters_ThenTheRequestIsFormattedCorrectly()
     {
         // Arrange
-        var expectedResponse = new ApiResponse<FileStationUploadResponse>
-        {
-            Success = true,
-            Data = new FileStationUploadResponse { BlSkip = false, File = "myfile.txt", Pid = 12345, Progress = 100 }
-        };
+        var expectedResponse = SuccessResponse();
 
         var expectedFilename = Encoding.UTF8.GetBytes(NonAsciiFileName)
             .Aggregate("", (current, b) => current + (char)b);
 
         var urlEncodedFilename = $"UTF-8''{Uri.EscapeDataString(NonAsciiFileName)}";
 
-        //expect certain request to server
-        var request = _mockHttp.Expect(HttpMethod.Post, _baseUriWithApiPath.ToString())
-            .WithQueryString(new Dictionary<string, string>
-            {
-                {"_sid", _session.Sid}
-            })
-            .With(x =>
-            {
-                var content = x.Content as MultipartFormDataContent;
-                var header = content?
-                    .Where(y =>
-                    {
-                        var contentDisposition = y.Headers.ContentDisposition?.ToString();
-
-                        return contentDisposition != null
-                               && contentDisposition.Contains(expectedFilename)
-                               && contentDisposition.Contains(urlEncodedFilename);
-                    });
-
-                return header?.Any() ?? false;
-            });
-
-        request.Respond(HttpStatusCode.OK, JsonContent.Create(expectedResponse));
-
-        var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
+        var handler = FakeHttpMessageHandler.RespondingWith(expectedResponse);
+        var fileStationUploadEndpoint = GetFileStationUploadEndpoint(handler);
 
         // Act
-        var result = await fileStationUploadEndpoint.UploadAsync(NonAsciiFileName, _destination, overwrite: true);
+        var result = await fileStationUploadEndpoint.UploadAsync(_nonAsciiFilePathToUpload, _destination, overwrite: true);
 
         // Assert
+        var request = handler.SingleRequest;
+        AssertPostedToUploadUrlWithSid(request);
+
+        var disposition = Assert.Single(request.Parts, p => p.IsFile).Disposition;
+        Assert.Contains(expectedFilename, disposition);
+        Assert.Contains(urlEncodedFilename, disposition);
+
         Assert.Equivalent(expectedResponse.Data, result);
     }
 
@@ -174,10 +156,26 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
 
         // Act
-        var actDelegate = () => fileStationUploadEndpoint.UploadAsync(FilepathToUpload, destination!, overwrite: true);
+        var actDelegate = () => fileStationUploadEndpoint.UploadAsync(_filePathToUpload, destination!, overwrite: true);
 
         // Assert
         await Assert.ThrowsAsync<ArgumentNullException>(actDelegate);
+    }
+
+    [Fact]
+    public async Task Upload_FilePath_FileDoesNotExist_ShouldThrow()
+    {
+        // Arrange
+        var handler = FakeHttpMessageHandler.RespondingWith(SuccessResponse());
+        var fileStationUploadEndpoint = GetFileStationUploadEndpoint(handler);
+        var missingFile = Path.Combine(_tempDirectory, "missing.txt");
+
+        // Act
+        var actDelegate = () => fileStationUploadEndpoint.UploadAsync(missingFile, _destination, overwrite: true);
+
+        // Assert
+        await Assert.ThrowsAsync<FileNotFoundException>(actDelegate);
+        Assert.Empty(handler.Requests);
     }
 
     #endregion
@@ -188,30 +186,19 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
     public async Task Upload_Bytes_ShouldCallCorrectUrl()
     {
         // Arrange
-        var bytes = _fileSystem.File.ReadAllBytes(FilepathToUpload);
-        var fileName = _fileSystem.Path.GetFileName(FilepathToUpload);
+        var bytes = Encoding.UTF8.GetBytes("Test file");
 
-        var expectedResponse = new ApiResponse<FileStationUploadResponse>
-        {
-            Success = true,
-            Data = new FileStationUploadResponse { BlSkip = false, File = "myfile.txt", Pid = 12345, Progress = 100 }
-        };
-
-        //expect certain request to server
-        var request = _mockHttp.Expect(HttpMethod.Post, _baseUriWithApiPath.ToString())
-            .WithQueryString(new Dictionary<string, string>
-            {
-                {"_sid", _session.Sid}
-            });
-
-        request.Respond(HttpStatusCode.OK, JsonContent.Create(expectedResponse));
-
-        var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
+        var expectedResponse = SuccessResponse();
+        var handler = FakeHttpMessageHandler.RespondingWith(expectedResponse);
+        var fileStationUploadEndpoint = GetFileStationUploadEndpoint(handler);
 
         // Act
-        var result = await fileStationUploadEndpoint.UploadAsync(bytes, fileName, _destination, overwrite: true);
+        var result = await fileStationUploadEndpoint.UploadAsync(bytes, FileName, _destination, overwrite: true);
 
         // Assert
+        var request = handler.SingleRequest;
+        AssertPostedToUploadUrlWithSid(request);
+        Assert.Contains("Test file", request.Body);
         Assert.Equivalent(expectedResponse.Data, result);
     }
 
@@ -222,7 +209,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
     public async Task Upload_Bytes_FileNameIsNullOrWhitespace_ShouldThrow(string? fileName)
     {
         // Arrange
-        var bytes = _fileSystem.File.ReadAllBytes(FilepathToUpload);
+        var bytes = Encoding.UTF8.GetBytes("Test file");
         var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
 
         // Act
@@ -239,12 +226,11 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
     public async Task Upload_Bytes_DestinationIsNullOrWhitespace_ShouldThrow(string? destination)
     {
         // Arrange
-        var bytes = _fileSystem.File.ReadAllBytes(FilepathToUpload);
-        var fileName = _fileSystem.Path.GetFileName(FilepathToUpload);
+        var bytes = Encoding.UTF8.GetBytes("Test file");
         var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
 
         // Act
-        var actDelegate = () => fileStationUploadEndpoint.UploadAsync(bytes, fileName, destination!, overwrite: true);
+        var actDelegate = () => fileStationUploadEndpoint.UploadAsync(bytes, FileName, destination!, overwrite: true);
 
         // Assert
         await Assert.ThrowsAsync<ArgumentNullException>(actDelegate);
@@ -254,11 +240,10 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
     public async Task Upload_Bytes_BytesAreNull_ShouldThrow()
     {
         // Arrange
-        var fileName = _fileSystem.Path.GetFileName(FilepathToUpload);
         var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
 
         // Act
-        var actDelegate = () => fileStationUploadEndpoint.UploadAsync(null!, fileName, _destination, overwrite: true);
+        var actDelegate = () => fileStationUploadEndpoint.UploadAsync(null!, FileName, _destination, overwrite: true);
 
         // Assert
         await Assert.ThrowsAsync<ArgumentNullException>(actDelegate);
@@ -282,23 +267,16 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
             }
         };
 
-        //expect certain request to server
-        var request = _mockHttp.Expect(HttpMethod.Post, _baseUriWithApiPath.ToString())
-            .WithQueryString(new Dictionary<string, string>
-            {
-                {"_sid", _session.Sid}
-            });
-
-        request.Respond(HttpStatusCode.OK, JsonContent.Create(expectedResponse));
-
-        var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
+        var handler = FakeHttpMessageHandler.RespondingWith(expectedResponse);
+        var fileStationUploadEndpoint = GetFileStationUploadEndpoint(handler);
 
         // Act
-        var actDelegate = () => fileStationUploadEndpoint.UploadAsync(FilepathToUpload, _destination, overwrite: true);
+        var actDelegate = () => fileStationUploadEndpoint.UploadAsync(_filePathToUpload, _destination, overwrite: true);
 
         // Assert
         var apiException = await Assert.ThrowsAsync<SynologyApiException>(actDelegate);
         Assert.Equal(expectedErrorMessage, apiException.ErrorDescription);
+        AssertPostedToUploadUrlWithSid(handler.SingleRequest);
     }
 
     [Theory]
@@ -311,40 +289,22 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         // Arrange
         var apiInfo = new ApiInfo(_apiInfo.Name, _apiInfo.Path, apiVersion, _apiInfo.SessionName);
 
-        var expectedRequestContentApiVersion = $"Content-Disposition: form-data; name=\"version\"\r\n\r\n{apiVersion}"; //do not use Environment.NewLine because of macOS
+        // Multipart uses CRLF; don't use Environment.NewLine or a raw string literal (LF on Linux/macOS).
+        var expectedRequestContentApiVersion = $"Content-Disposition: form-data; name=\"version\"\r\n\r\n{apiVersion}";
         var expectedRequestContentOverwrite = $"Content-Disposition: form-data; name=\"overwrite\"\r\n\r\n{overwriteValue}";
 
-        //uses raw string literals, but seems to break tests in CI
-        //var expectedRequestContentApiVersion = $"""
-        //    Content-Disposition: form-data; name="version"
-
-        //    {apiVersion}
-        //    """;
-        //var expectedRequestContentOverwrite = $"""
-        //    Content-Disposition: form-data; name="overwrite"
-
-        //    {overwriteValue}
-        //    """;
-
-        var expectedResponse = new ApiResponse<FileStationUploadResponse>
-        {
-            Success = true,
-            Data = new FileStationUploadResponse { BlSkip = false, File = "myfile.txt", Pid = 12345, Progress = 100 }
-        };
-
-        //expect certain request to server
-        var request = _mockHttp.Expect(HttpMethod.Post, _baseUriWithApiPath.ToString())
-            .WithPartialContent(expectedRequestContentApiVersion)
-            .WithPartialContent(expectedRequestContentOverwrite);
-
-        request.Respond(HttpStatusCode.OK, JsonContent.Create(expectedResponse));
-
-        var fileStationUploadEndpoint = GetFileStationUploadEndpoint(apiInfo);
+        var expectedResponse = SuccessResponse();
+        var handler = FakeHttpMessageHandler.RespondingWith(expectedResponse);
+        var fileStationUploadEndpoint = GetFileStationUploadEndpoint(handler, apiInfo);
 
         // Act
-        var result = await fileStationUploadEndpoint.UploadAsync(FilepathToUpload, _destination, overwrite);
+        var result = await fileStationUploadEndpoint.UploadAsync(_filePathToUpload, _destination, overwrite);
 
         // Assert
+        var body = handler.SingleRequest.Body;
+        Assert.NotNull(body);
+        Assert.Contains(expectedRequestContentApiVersion, body);
+        Assert.Contains(expectedRequestContentOverwrite, body);
         Assert.Equivalent(expectedResponse.Data, result);
     }
 }

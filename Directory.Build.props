@@ -8,7 +8,7 @@
             Package major.minor version. Bump it in a PR to release a new major/minor version.
             CI sets the patch automatically: the next patch after the latest vX.Y.* tag, or .0.
         -->
-        <VersionMajorMinor>0.5</VersionMajorMinor>
+        <VersionMajorMinor>0.6</VersionMajorMinor>
 
         <!--
             Default version for LOCAL builds only: X.Y.0-dev.

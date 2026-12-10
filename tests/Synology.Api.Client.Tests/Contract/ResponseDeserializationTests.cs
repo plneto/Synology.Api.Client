@@ -1,5 +1,4 @@
 using System.Net;
-using RichardSzalay.MockHttp;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Apis.Auth.Models;
 using Synology.Api.Client.Apis.DownloadStation.Task.Models;
@@ -8,6 +7,7 @@ using Synology.Api.Client.Apis.FileStation.Upload.Models;
 using Synology.Api.Client.Apis.Info.Models;
 using Synology.Api.Client.Exceptions;
 using Synology.Api.Client.Shared.Models;
+using Synology.Api.Client.Tests.Fakes;
 using Synology.Api.Client.Tests.Fixtures;
 using Xunit;
 
@@ -19,27 +19,18 @@ namespace Synology.Api.Client.Tests.Contract;
 /// Unlike tests that serialize the library's own models, these catch a dependency upgrade that
 /// changes property-name matching, number handling or error parsing.
 /// </summary>
-public class ResponseDeserializationTests : IClassFixture<SynologyFixture>, IDisposable
+public class ResponseDeserializationTests : IClassFixture<SynologyFixture>
 {
     private readonly SynologyFixture _synologyFixture;
-    private readonly MockHttpMessageHandler _mockHttp = new();
 
     public ResponseDeserializationTests(SynologyFixture synologyFixture)
     {
         _synologyFixture = synologyFixture;
     }
 
-    public void Dispose()
-    {
-        _mockHttp.Dispose();
-    }
-
     private Task<T> GetWithRawResponse<T>(string json, IApiInfo? apiInfo = null, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
-        _mockHttp.When("*").Respond(statusCode, "application/json", json);
-
-        var httpClient = _mockHttp.ToHttpClient();
-        httpClient.BaseAddress = _synologyFixture.BaseUri;
+        var httpClient = FakeHttpMessageHandler.RespondingWithJson(json, statusCode).CreateHttpClient(_synologyFixture.BaseUri);
 
         return new SynologyHttpClient(httpClient)
             .GetAsync<T>(apiInfo ?? _synologyFixture.ApisInfo.InfoApi, "method", new Dictionary<string, string?>());

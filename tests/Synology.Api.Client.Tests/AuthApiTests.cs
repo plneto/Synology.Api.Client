@@ -1,46 +1,60 @@
-using System.Net;
-using System.Net.Http.Json;
-using RichardSzalay.MockHttp;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Apis.Auth;
 using Synology.Api.Client.Apis.Auth.Models;
 using Synology.Api.Client.Shared.Models;
+using Synology.Api.Client.Tests.Fakes;
 using Synology.Api.Client.Tests.Fixtures;
 using Xunit;
 
 namespace Synology.Api.Client.Tests;
 
-public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
+public class AuthApiTests : IClassFixture<SynologyFixture>
 {
     private readonly SynologyFixture _synologyFixture;
     private readonly IApiInfo _apiInfo;
-    private readonly MockHttpMessageHandler _mockHtttp;
     private readonly Uri _baseUriWithApiPath;
 
     public AuthApiTests(SynologyFixture synologyFixture)
     {
         _synologyFixture = synologyFixture;
         _apiInfo = _synologyFixture.ApisInfo.AuthApi;
-        _mockHtttp = new MockHttpMessageHandler();
 
         _baseUriWithApiPath = _synologyFixture.GetBaseUriWithPath(_apiInfo.Path);
     }
 
-    public void Dispose()
-    {
-        _mockHtttp.Dispose();
-    }
-
     #region helper methods
+
+    private IAuthApi GetAuthApi(FakeHttpMessageHandler handler)
+    {
+        var synologyHttpClient = new SynologyHttpClient(handler.CreateHttpClient(_synologyFixture.BaseUri));
+        return new AuthApi(synologyHttpClient, _apiInfo);
+    }
 
     private IAuthApi GetAuthApi()
     {
-        var httpClient = _mockHtttp.ToHttpClient();
-        httpClient.BaseAddress = _synologyFixture.BaseUri;
+        return GetAuthApi(FakeHttpMessageHandler.RespondingWith(new BaseApiResponse { Success = true }));
+    }
 
-        var synologyHttpClient = new SynologyHttpClient(httpClient);
-        var authApi = new AuthApi(synologyHttpClient, _apiInfo);
-        return authApi;
+    private Dictionary<string, string> ExpectedQuery(string method, Dictionary<string, string> parameters)
+    {
+        var query = new Dictionary<string, string>
+        {
+            { "api", _apiInfo.Name },
+            { "version", _apiInfo.Version.ToString() },
+            { "method", method }
+        };
+
+        foreach (var parameter in parameters)
+        {
+            query.Add(parameter.Key, parameter.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_apiInfo.SessionName))
+        {
+            query.Add("session", _apiInfo.SessionName);
+        }
+
+        return query;
     }
 
     #endregion
@@ -59,36 +73,23 @@ public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
             Data = new LoginResponse { IsPortalPort = false, Sid = SynologyFixture.ExampleSid }
         };
 
-        //expect certain request to server
-        var request = _mockHtttp.Expect(HttpMethod.Get, _baseUriWithApiPath.ToString())
-            .WithQueryString(new Dictionary<string, string>
-            {
-                { "api" , _apiInfo.Name },
-                { "version" , _apiInfo.Version.ToString() },
-                { "method" , "login" },
-                { "account" , username },
-                { "passwd" , password },
-                { "format" , "sid" },
-                { "otp_code" , otpCode }
-            });
-
-        if (!string.IsNullOrWhiteSpace(_apiInfo.SessionName))
-        {
-            request = request.WithQueryString("session", _apiInfo.SessionName);
-        }
-
-        request.Respond(HttpStatusCode.OK, JsonContent.Create(expectedResponse));
-
-        //expect certain response from server
-        //_mockHtttp.When(System.Net.Http.HttpMethod.Get, _baseUriWithApiPath.ToString())
-        //    .Respond(HttpStatusCode.OK, JsonContent.Create(expectedResponse));
-
-        var authApi = GetAuthApi();
+        var handler = FakeHttpMessageHandler.RespondingWith(expectedResponse);
+        var authApi = GetAuthApi(handler);
 
         // Act
         var result = await authApi.LoginAsync(username, password, otpCode);
 
         // Assert
+        var request = handler.SingleRequest;
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal(_baseUriWithApiPath.ToString(), request.Path);
+        Assert.Equivalent(ExpectedQuery("login", new Dictionary<string, string>
+        {
+            { "account", username },
+            { "passwd", password },
+            { "format", "sid" },
+            { "otp_code", otpCode }
+        }), request.Query, strict: true);
         Assert.Equivalent(expectedResponse.Data, result);
     }
 
@@ -142,29 +143,20 @@ public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
             Error = null
         };
 
-        //expect certain request to server
-        var request = _mockHtttp.Expect(HttpMethod.Get, _baseUriWithApiPath.ToString())
-            .WithQueryString(new Dictionary<string, string>
-            {
-                { "api" , _apiInfo.Name },
-                { "version" , _apiInfo.Version.ToString() },
-                { "method" , "logout" },
-                { "_sid" , sid }
-            });
-
-        if (!string.IsNullOrWhiteSpace(_apiInfo.SessionName))
-        {
-            request = request.WithQueryString("session", _apiInfo.SessionName);
-        }
-
-        request.Respond(HttpStatusCode.OK, JsonContent.Create(expectedResponse));
-
-        var authApi = GetAuthApi();
+        var handler = FakeHttpMessageHandler.RespondingWith(expectedResponse);
+        var authApi = GetAuthApi(handler);
 
         // Act
         var result = await authApi.LogoutAsync(sid);
 
         // Assert
+        var request = handler.SingleRequest;
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal(_baseUriWithApiPath.ToString(), request.Path);
+        Assert.Equivalent(ExpectedQuery("logout", new Dictionary<string, string>
+        {
+            { "_sid", sid }
+        }), request.Query, strict: true);
         Assert.Equivalent(expectedResponse, result);
     }
 

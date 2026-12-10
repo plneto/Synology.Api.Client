@@ -19,8 +19,6 @@
 
 	<ItemGroup>
 		<PackageReference Include="xunit.v3" Version="4.0.4" />
-		<PackageReference Include="System.IO.Abstractions.TestingHelpers" Version="21.1.7" />
-		<PackageReference Include="RichardSzalay.MockHttp" Version="7.1.0" />
 	</ItemGroup>
 
 	<ItemGroup>
