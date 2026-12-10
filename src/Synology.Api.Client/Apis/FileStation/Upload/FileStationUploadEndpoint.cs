@@ -1,6 +1,5 @@
 ﻿using System;
 using System.IO;
-using System.IO.Abstractions;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -17,22 +16,12 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
     private readonly ISynologyHttpClient _synologyHttpClient;
     private readonly IApiInfo _apiInfo;
     private readonly ISynologySession _session;
-    private readonly IFileSystem _fileSystem;
 
     public FileStationUploadEndpoint(ISynologyHttpClient synologyHttpClient, IApiInfo apiInfo, ISynologySession session)
-        : this(synologyHttpClient, apiInfo, session, new FileSystem())
-    {
-    }
-
-    public FileStationUploadEndpoint(ISynologyHttpClient synologyHttpClient,
-        IApiInfo apiInfo,
-        ISynologySession session,
-        IFileSystem fileSystem)
     {
         _synologyHttpClient = synologyHttpClient;
         _apiInfo = apiInfo;
         _session = session;
-        _fileSystem = fileSystem;
     }
 
     /// <inheritdoc />
@@ -48,14 +37,10 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
             throw new ArgumentNullException(nameof(destination));
         }
 
-        var filename = _fileSystem.Path.GetFileName(filePath);
-
-        var bytes = _fileSystem.File.ReadAllBytes(filePath);
-        var memoryStream = new MemoryStream(bytes);
-
-        using var fileContent = GetFileContent(memoryStream, filename);
-
-        return SendRequest(fileContent, destination, overwrite);
+        // Don't dispose the file content here: this method returns before the request body is
+        // sent, so a `using` would dispose it mid-upload (ObjectDisposedException). SendRequest
+        // disposes it once the request has completed.
+        return UploadAsync(File.ReadAllBytes(filePath), Path.GetFileName(filePath), destination, overwrite);
     }
 
     /// <inheritdoc />

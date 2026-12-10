@@ -12,7 +12,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="..\Synology.Api.Client\Synology.Api.Client.csproj" />
+		<ProjectReference Include="..\..\src\Synology.Api.Client\Synology.Api.Client.csproj" />
 	</ItemGroup>
 
 </Project>

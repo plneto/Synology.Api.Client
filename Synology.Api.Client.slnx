@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Dotnet10Sample/Dotnet10Sample.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path=".github/dependabot.yml" />
+    <File Path=".github/workflows/nuget.yml" />
+    <File Path="Directory.Build.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Synology.Api.Client/Synology.Api.Client.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Synology.Api.Client.Integration.Tests/Synology.Api.Client.Integration.Tests.csproj" />
+    <Project Path="tests/Synology.Api.Client.Tests/Synology.Api.Client.Tests.csproj" />
+  </Folder>
+</Solution>
