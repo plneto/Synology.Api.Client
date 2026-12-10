@@ -54,6 +54,10 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        // Return to the caller before reading, like a real network send does. Without this, the
+        // whole request could complete synchronously and hide content disposed too early.
+        await Task.Yield();
+
         // Read everything now: the library disposes the request content once the call completes.
         var content = request.Content;
         var body = content is null ? null : await content.ReadAsStringAsync();

@@ -37,14 +37,10 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
             throw new ArgumentNullException(nameof(destination));
         }
 
-        var filename = Path.GetFileName(filePath);
-
-        var bytes = File.ReadAllBytes(filePath);
-        var memoryStream = new MemoryStream(bytes);
-
-        using var fileContent = GetFileContent(memoryStream, filename);
-
-        return SendRequest(fileContent, destination, overwrite);
+        // Don't dispose the file content here: this method returns before the request body is
+        // sent, so a `using` would dispose it mid-upload (ObjectDisposedException). SendRequest
+        // disposes it once the request has completed.
+        return UploadAsync(File.ReadAllBytes(filePath), Path.GetFileName(filePath), destination, overwrite);
     }
 
     /// <inheritdoc />
