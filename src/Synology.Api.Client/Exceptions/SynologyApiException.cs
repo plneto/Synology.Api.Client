@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using Synology.Api.Client.ApiDescription;
 
 namespace Synology.Api.Client.Exceptions;
@@ -12,6 +13,13 @@ public class SynologyApiException : Exception
     public int ErrorCode { get; }
 
     public string ErrorDescription { get; }
+
+    /// <summary>
+    /// The additional errors DSM returned with the main error (e.g. one per failed path), in the
+    /// order DSM sent them. Empty if there were none. They are also added to
+    /// <see cref="Exception.Data"/>, keyed by "[code] description", for backward compatibility.
+    /// </summary>
+    public IReadOnlyList<SynologyApiErrorDetail> Details { get; internal set; } = [];
 
     public SynologyApiException(IApiInfo apiInfo, string apiMethod, int errorCode, string errorDescription = "")
         : this($"The Synology API Request failed.\n" +
