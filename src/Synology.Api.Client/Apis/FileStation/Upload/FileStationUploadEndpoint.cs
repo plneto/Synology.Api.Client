@@ -69,6 +69,11 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
 
     public Task<FileStationUploadResponse> UploadStreamAsync(Stream stream, string filename, string destination, bool overwrite)
     {
+        if (stream is null)
+        {
+            throw new ArgumentNullException(nameof(stream));
+        }
+
         if (string.IsNullOrWhiteSpace(filename))
         {
             throw new ArgumentNullException(nameof(filename));
@@ -79,17 +84,15 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
             throw new ArgumentNullException(nameof(destination));
         }
 
-        // The stream belongs to the caller: leave it open so they can reuse or dispose it.
-        return SendRequest(GetFileContent(stream, filename), destination, overwrite, leaveStreamOpen: true);
+        // The stream belongs to the caller: wrap it so disposing the request doesn't close it.
+        return SendRequest(GetFileContent(new NonDisposingStream(stream), filename), destination, overwrite);
     }
 
-    private async Task<FileStationUploadResponse> SendRequest(StreamContent fileContent, string destination, bool overwrite, bool leaveStreamOpen = false)
+    private async Task<FileStationUploadResponse> SendRequest(StreamContent fileContent, string destination, bool overwrite)
     {
         var boundary = Guid.NewGuid().ToString();
 
-        var formData = new MultipartFormDataContent(boundary);
-
-        try
+        using (var formData = new MultipartFormDataContent(boundary))
         {
             // The request will fail if there are quotes around the boundary value
             formData.Headers.ContentType = new MediaTypeHeaderValue("multipart/form-data");
@@ -110,19 +113,10 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
 
             formData.Add(fileContent);
 
-            // Await before disposing: formData (and the file content it owns) must stay alive
-            // until the request body has been sent, or the upload fails with
+            // Await inside the using block: formData (and the file content it owns) must stay
+            // alive until the request body has been sent, or the upload fails with
             // ObjectDisposedException.
             return await _synologyHttpClient.PostAsync<FileStationUploadResponse>(_apiInfo, "upload", formData, _session);
-        }
-        finally
-        {
-            // Disposing formData disposes every part, including the file part's stream. Skip it
-            // for a caller's stream; the other parts are in-memory and hold no resources.
-            if (!leaveStreamOpen)
-            {
-                formData.Dispose();
-            }
         }
     }
 
