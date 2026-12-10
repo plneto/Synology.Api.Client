@@ -22,7 +22,7 @@ on:
     # Only what ends up in the package (or decides its version) triggers a release.
     # GitHub ignores this filter for tag pushes, so manual prerelease tags always publish.
     paths:
-      - 'src/**'
+      - 'src/Synology.Api.Client/**'
       - 'Directory.Build.props'
       - 'global.json'
       - 'README.md' # packed into the package as its readme
