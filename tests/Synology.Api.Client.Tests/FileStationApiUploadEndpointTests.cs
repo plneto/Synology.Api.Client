@@ -3,7 +3,6 @@ using System.IO.Abstractions.TestingHelpers;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
-using AutoFixture;
 using RichardSzalay.MockHttp;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Apis.FileStation.Upload;
@@ -20,7 +19,6 @@ namespace Synology.Api.Client.Tests;
 public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>, IDisposable
 {
     private readonly SynologyFixture _synologyFixture;
-    private readonly Fixture _fixture;
     private readonly IApiInfo _apiInfo;
     private readonly MockHttpMessageHandler _mockHttp;
     private readonly Uri _baseUriWithApiPath;
@@ -34,12 +32,11 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
     public FileStationApiUploadEndpointTests(SynologyFixture synologyFixture)
     {
         _synologyFixture = synologyFixture;
-        _fixture = new Fixture();
         _apiInfo = _synologyFixture.ApisInfo.FileStationUploadApi;
         _mockHttp = new MockHttpMessageHandler();
         _baseUriWithApiPath = _synologyFixture.GetBaseUriWithPath(_apiInfo.Path);
-        _session = new SynologySession(_fixture.Create<string>());
-        _destination = _fixture.Create<string>();
+        _session = new SynologySession(SynologyFixture.ExampleSid);
+        _destination = "/home/uploads";
 
         _fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
         {
@@ -82,7 +79,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         var expectedResponse = new ApiResponse<FileStationUploadResponse>
         {
             Success = true,
-            Data = _fixture.Create<FileStationUploadResponse>()
+            Data = new FileStationUploadResponse { BlSkip = false, File = "myfile.txt", Pid = 12345, Progress = 100 }
         };
 
         //expect certain request to server
@@ -110,7 +107,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         var expectedResponse = new ApiResponse<FileStationUploadResponse>
         {
             Success = true,
-            Data = _fixture.Create<FileStationUploadResponse>()
+            Data = new FileStationUploadResponse { BlSkip = false, File = "myfile.txt", Pid = 12345, Progress = 100 }
         };
 
         var expectedFilename = Encoding.UTF8.GetBytes(NonAsciiFileName)
@@ -197,7 +194,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         var expectedResponse = new ApiResponse<FileStationUploadResponse>
         {
             Success = true,
-            Data = _fixture.Create<FileStationUploadResponse>()
+            Data = new FileStationUploadResponse { BlSkip = false, File = "myfile.txt", Pid = 12345, Progress = 100 }
         };
 
         //expect certain request to server
@@ -332,7 +329,7 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
         var expectedResponse = new ApiResponse<FileStationUploadResponse>
         {
             Success = true,
-            Data = _fixture.Create<FileStationUploadResponse>()
+            Data = new FileStationUploadResponse { BlSkip = false, File = "myfile.txt", Pid = 12345, Progress = 100 }
         };
 
         //expect certain request to server

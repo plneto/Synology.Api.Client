@@ -5,8 +5,10 @@ name: Build, Pack, and Publish NuGet
 #
 # Releases:
 #   - Major.minor comes from VersionMajorMinor in Directory.Build.props; bump it in a PR.
-#   - Every push to master (i.e. every merged PR) publishes X.Y.<next patch>: one more than
-#     the latest vX.Y.* tag, or X.Y.0 if there is none, and tags the commit with it.
+#   - Every push to master (i.e. every merged PR) that changes the package publishes
+#     X.Y.<next patch>: one more than the latest vX.Y.* tag, or X.Y.0 if there is none, and
+#     tags the commit with it. Pushes that only touch tests/, samples/, docs or CI don't run
+#     this workflow on master (see the paths filter below); their PRs are still built and tested.
 #   - Prereleases: push a tag by hand, e.g. v0.6.0-beta.1.
 #   - Pull requests and manual runs only build, test and pack (version 0.0.0-ci.<run>).
 #   - Every run fails if VersionMajorMinor is lower than the latest release tag.
@@ -17,6 +19,13 @@ on:
       - master
     tags:
       - 'v*'
+    # Only what ends up in the package (or decides its version) triggers a release.
+    # GitHub ignores this filter for tag pushes, so manual prerelease tags always publish.
+    paths:
+      - 'src/**'
+      - 'Directory.Build.props'
+      - 'global.json'
+      - 'README.md' # packed into the package as its readme
   pull_request:
     branches:
       - master
@@ -107,13 +116,13 @@ jobs:
           echo "Package version: $VERSION (release: $RELEASE, create tag: $CREATE_TAG)"
 
       - name: Restore dependencies
-        run: dotnet restore ./src/Synology.Api.Client.sln
+        run: dotnet restore ./Synology.Api.Client.slnx
 
       # -p:Version overrides the local X.Y.0-dev default (VersionPrefix/VersionSuffix in
       # Directory.Build.props), so the built DLLs carry the release version without -dev.
       - name: Build solution
         run: >
-          dotnet build ./src/Synology.Api.Client.sln
+          dotnet build ./Synology.Api.Client.slnx
           -c Release
           --no-restore
           -p:GeneratePackageOnBuild=false
@@ -123,7 +132,7 @@ jobs:
       - name: Run unit tests
         run: >
           dotnet test
-          --project ./src/Synology.Api.Client.Tests/Synology.Api.Client.Tests.csproj
+          --project ./tests/Synology.Api.Client.Tests/Synology.Api.Client.Tests.csproj
           -c Release
           --no-build
           --no-progress
@@ -166,7 +175,7 @@ jobs:
       - name: Run unit tests on .NET Framework 4.8
         run: >
           dotnet test
-          --project ./src/Synology.Api.Client.Tests/Synology.Api.Client.Tests.csproj
+          --project ./tests/Synology.Api.Client.Tests/Synology.Api.Client.Tests.csproj
           -c Release
           -f net48
           --no-progress

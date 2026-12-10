@@ -1,6 +1,5 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
-using AutoFixture;
 using RichardSzalay.MockHttp;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Exceptions;
@@ -13,14 +12,12 @@ namespace Synology.Api.Client.Tests;
 public class SynologyHttpClientTests : IClassFixture<SynologyFixture>, IDisposable
 {
     private readonly SynologyFixture _synologyFixture;
-    private readonly Fixture _fixture;
     private readonly IApiInfo _apiInfo;
     private readonly MockHttpMessageHandler _mockHttp;
 
     public SynologyHttpClientTests(SynologyFixture synologyFixture)
     {
         _synologyFixture = synologyFixture;
-        _fixture = new Fixture();
         _apiInfo = _synologyFixture.ApisInfo.InfoApi;
         _mockHttp = new MockHttpMessageHandler();
     }
@@ -88,7 +85,7 @@ public class SynologyHttpClientTests : IClassFixture<SynologyFixture>, IDisposab
     public async Task GetAsync_HasAdditionalErrors_ShouldReturnAdditionalErrors()
     {
         // Arrange
-        var errorPath = _fixture.Create<string>();
+        var errorPath = "/home/missing-folder";
         var expectedPath = _synologyFixture.BaseUrl.TrimEnd('/') + '/' + _apiInfo.Path;
         var additionalErrorCode = 408;
 

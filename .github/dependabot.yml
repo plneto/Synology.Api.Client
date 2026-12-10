@@ -1,6 +1,7 @@
 # Dependabot version updates.
-# Every merge to master publishes a NuGet release (see .github/workflows/nuget.yml), so updates
-# are grouped to keep the number of PRs (and releases) low. Each PR runs the unit tests on
+# Merging an update to the library's dependencies publishes a NuGet release (see
+# .github/workflows/nuget.yml); test-only updates don't. Updates are grouped to keep the
+# number of PRs (and releases) low. Each PR runs the unit tests on
 # .NET 10 and on .NET Framework 4.8, where the library's NuGet dependencies are actually used.
 version: 2
 
@@ -20,7 +21,6 @@ updates:
       test-packages:
         patterns:
           - xunit*
-          - AutoFixture
           - RichardSzalay.MockHttp
       dependencies:
         patterns:

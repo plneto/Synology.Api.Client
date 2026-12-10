@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using AutoFixture;
 using RichardSzalay.MockHttp;
 using Synology.Api.Client.ApiDescription;
 using Synology.Api.Client.Apis.Auth;
@@ -14,7 +13,6 @@ namespace Synology.Api.Client.Tests;
 public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
 {
     private readonly SynologyFixture _synologyFixture;
-    private readonly Fixture _fixture;
     private readonly IApiInfo _apiInfo;
     private readonly MockHttpMessageHandler _mockHtttp;
     private readonly Uri _baseUriWithApiPath;
@@ -22,7 +20,6 @@ public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
     public AuthApiTests(SynologyFixture synologyFixture)
     {
         _synologyFixture = synologyFixture;
-        _fixture = new Fixture();
         _apiInfo = _synologyFixture.ApisInfo.AuthApi;
         _mockHtttp = new MockHttpMessageHandler();
 
@@ -52,14 +49,14 @@ public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
     public async Task Login_ShouldCallCorrectUrl()
     {
         // Arrange
-        var username = _fixture.Create<string>();
-        var password = _fixture.Create<string>();
-        var otpCode = _fixture.Create<string>();
+        var username = "admin";
+        var password = "correct horse battery staple";
+        var otpCode = "123456";
 
         var expectedResponse = new ApiResponse<LoginResponse>
         {
             Success = true,
-            Data = _fixture.Create<LoginResponse>()
+            Data = new LoginResponse { IsPortalPort = false, Sid = SynologyFixture.ExampleSid }
         };
 
         //expect certain request to server
@@ -102,8 +99,8 @@ public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
     public async Task Login_UsernameIsNullOrWhitespace_ShouldThrow(string? username)
     {
         // Arrange
-        var password = _fixture.Create<string>();
-        var otpCode = _fixture.Create<string>();
+        var password = "correct horse battery staple";
+        var otpCode = "123456";
 
         var authApi = GetAuthApi();
 
@@ -121,8 +118,8 @@ public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
     public async Task Login_PasswordIsNullOrWhitespace_ShouldThrow(string? password)
     {
         // Arrange
-        var username = _fixture.Create<string>();
-        var otpCode = _fixture.Create<string>();
+        var username = "admin";
+        var otpCode = "123456";
 
         var authApi = GetAuthApi();
 
@@ -137,7 +134,7 @@ public class AuthApiTests : IClassFixture<SynologyFixture>, IDisposable
     public async Task Logout_CallsCorrectUrl()
     {
         // Arrange
-        var sid = _fixture.Create<string>();
+        var sid = SynologyFixture.ExampleSid;
 
         var expectedResponse = new BaseApiResponse
         {
