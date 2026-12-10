@@ -42,7 +42,7 @@ public class SynologyHttpClient : ISynologyHttpClient
 
         if (session != null)
         {
-            uriBuilder.Query = $"_sid={session.Sid}";
+            uriBuilder.Query = "_sid=" + Uri.EscapeDataString(session.Sid);
         }
 
         //just for debugging to check values more easily
@@ -132,10 +132,25 @@ public class SynologyHttpClient : ISynologyHttpClient
             throw synologyApiException;
         }
 
-        foreach (var curError in response.Error.Errors)
+        var details = response.Error.Errors
+            .Select(error => new SynologyApiErrorDetail(error.Code, GetErrorMessage(error.Code, apiInfo.Name), error.Path))
+            .ToList();
+
+        synologyApiException.Details = details;
+
+        foreach (var detail in details)
         {
-            var errorMessage = GetErrorMessage(curError.Code, apiInfo.Name);
-            synologyApiException.Data.Add($"[{curError.Code}] {errorMessage}", curError.Path);
+            // DSM can report the same code more than once (e.g. several missing paths), so number
+            // repeated keys instead of letting Data.Add throw.
+            var key = $"[{detail.Code}] {detail.Description}";
+            var uniqueKey = key;
+
+            for (var occurrence = 2; synologyApiException.Data.Contains(uniqueKey); occurrence++)
+            {
+                uniqueKey = $"{key} ({occurrence})";
+            }
+
+            synologyApiException.Data.Add(uniqueKey, detail.Path);
         }
 
         throw synologyApiException;

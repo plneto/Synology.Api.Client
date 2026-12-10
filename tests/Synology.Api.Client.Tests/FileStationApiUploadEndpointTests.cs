@@ -251,6 +251,24 @@ public class FileStationApiUploadEndpointTests : IClassFixture<SynologyFixture>,
 
     #endregion
 
+    #region Stream
+
+    [Fact]
+    public async Task Upload_Stream_StreamIsNull_ShouldThrow()
+    {
+        // Arrange
+        var fileStationUploadEndpoint = GetFileStationUploadEndpoint();
+
+        // Act
+        var actDelegate = () => fileStationUploadEndpoint.UploadStreamAsync(null!, FileName, _destination, overwrite: true);
+
+        // Assert
+        var exception = await Assert.ThrowsAsync<ArgumentNullException>(actDelegate);
+        Assert.Equal("stream", exception.ParamName);
+    }
+
+    #endregion
+
     [Fact]
     public async Task Upload_DestinationNotFound_ShouldDisplayCorrectError()
     {

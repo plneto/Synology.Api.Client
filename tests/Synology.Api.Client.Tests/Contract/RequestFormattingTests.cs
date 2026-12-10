@@ -84,6 +84,36 @@ public class RequestFormattingTests : IClassFixture<SynologyFixture>
         Assert.Equal("Bxk1sF3sKpJ8g1520PDN634100_-x", request.Query["_sid"]);
     }
 
+    [Theory]
+    [InlineData("a+b/c=d")]
+    [InlineData("a&b#c d")]
+    public async Task Post_EncodesSidSoTheServerReadsTheSameValue(string sid)
+    {
+        await CreateClient().PostAsync<BaseApiResponse>(_synologyFixture.ApisInfo.InfoApi, "m",
+            new StringContent("x"), new SynologySession(sid));
+
+        var request = _handler.SingleRequest;
+        Assert.Equal(sid, request.Query["_sid"]);
+        Assert.Single(request.Query);
+    }
+
+    [Fact]
+    public async Task UploadStream_LeavesTheCallersStreamOpen()
+    {
+        var apiInfo = new ApiInfo("SYNO.FileStation.Upload", "entry.cgi", 2, "FileStation");
+        var endpoint = new FileStationUploadEndpoint(CreateClient(), apiInfo, new SynologySession("sid"));
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("stream body"));
+
+        await endpoint.UploadStreamAsync(stream, "f.txt", "/home", overwrite: true);
+
+        Assert.Contains("stream body", _handler.SingleRequest.Body);
+        Assert.True(stream.CanRead, "UploadStreamAsync must not dispose the caller's stream");
+
+        // The caller can rewind and reuse it.
+        stream.Position = 0;
+        Assert.Equal("stream body", new StreamReader(stream).ReadToEnd());
+    }
+
     [Fact]
     public async Task Upload_SendsMultipartFormInTheFormatDsmAccepts()
     {

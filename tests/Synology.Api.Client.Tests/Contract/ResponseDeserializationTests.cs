@@ -216,6 +216,62 @@ public class ResponseDeserializationTests : IClassFixture<SynologyFixture>
         Assert.Equal(2, exception.Data.Count);
         Assert.Equal("/home/missing.txt", exception.Data["[408] No such file or directory"]);
         Assert.Equal("/home/exists é.txt", exception.Data["[414] File already exists"]);
+
+        Assert.Collection(exception.Details,
+            detail =>
+            {
+                Assert.Equal(408, detail.Code);
+                Assert.Equal("No such file or directory", detail.Description);
+                Assert.Equal("/home/missing.txt", detail.Path);
+            },
+            detail =>
+            {
+                Assert.Equal(414, detail.Code);
+                Assert.Equal("File already exists", detail.Description);
+                Assert.Equal("/home/exists é.txt", detail.Path);
+            });
+    }
+
+    [Fact]
+    public async Task FileStationError_SameNestedCodeMoreThanOnce_KeepsEveryError()
+    {
+        // e.g. deleting several paths that don't exist: one 408 per path.
+        const string json = """
+        {
+          "error": {
+            "code": 1002,
+            "errors": [
+              { "code": 408, "path": "/home/a.txt" },
+              { "code": 408, "path": "/home/b.txt" },
+              { "code": 408, "path": "/home/c.txt" }
+            ]
+          },
+          "success": false
+        }
+        """;
+
+        var exception = await Assert.ThrowsAsync<SynologyApiException>(
+            () => GetWithRawResponse<BaseApiResponse>(json, _synologyFixture.ApisInfo.FileStationListApi));
+
+        Assert.Equal(1002, exception.ErrorCode);
+        Assert.Equal(["/home/a.txt", "/home/b.txt", "/home/c.txt"], exception.Details.Select(d => d.Path));
+        Assert.All(exception.Details, d => Assert.Equal(408, d.Code));
+
+        Assert.Equal(3, exception.Data.Count);
+        Assert.Equal("/home/a.txt", exception.Data["[408] No such file or directory"]);
+        Assert.Equal("/home/b.txt", exception.Data["[408] No such file or directory (2)"]);
+        Assert.Equal("/home/c.txt", exception.Data["[408] No such file or directory (3)"]);
+    }
+
+    [Fact]
+    public async Task ErrorWithoutNestedErrors_HasNoDetails()
+    {
+        const string json = """{"error":{"code":119},"success":false}""";
+
+        var exception = await Assert.ThrowsAsync<SynologyApiException>(() => GetWithRawResponse<LoginResponse>(json));
+
+        Assert.Empty(exception.Details);
+        Assert.Empty(exception.Data);
     }
 
     [Fact]

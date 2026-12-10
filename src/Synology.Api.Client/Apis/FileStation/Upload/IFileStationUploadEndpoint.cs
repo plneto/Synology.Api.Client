@@ -45,7 +45,7 @@ public interface IFileStationUploadEndpoint
     /// <summary>
     /// Upload a file through a stream
     /// </summary>
-    /// <param name="stream">The stream that contains file data.</param>
+    /// <param name="stream">The stream that contains file data, read from its current position. It is left open: disposing it is up to the caller.</param>
     /// <param name="filename">The name used to save the file.</param>
     /// <param name="destination">A destination folder path starting with a shared folder to which files can be uploaded.</param>
     /// <param name="overwrite">Overwrite the destination file if one exists, or skip the upload.</param>

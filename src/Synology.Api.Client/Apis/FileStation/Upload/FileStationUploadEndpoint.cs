@@ -69,6 +69,11 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
 
     public Task<FileStationUploadResponse> UploadStreamAsync(Stream stream, string filename, string destination, bool overwrite)
     {
+        if (stream is null)
+        {
+            throw new ArgumentNullException(nameof(stream));
+        }
+
         if (string.IsNullOrWhiteSpace(filename))
         {
             throw new ArgumentNullException(nameof(filename));
@@ -79,7 +84,8 @@ public class FileStationUploadEndpoint : IFileStationUploadEndpoint
             throw new ArgumentNullException(nameof(destination));
         }
 
-        return SendRequest(GetFileContent(stream, filename), destination, overwrite);
+        // The stream belongs to the caller: wrap it so disposing the request doesn't close it.
+        return SendRequest(GetFileContent(new NonDisposingStream(stream), filename), destination, overwrite);
     }
 
     private async Task<FileStationUploadResponse> SendRequest(StreamContent fileContent, string destination, bool overwrite)
